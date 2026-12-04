@@ -1,4 +1,4 @@
 services:
   scores:
     volumes:
-      - ./tests/Scores.txt:/Scores.txt:ro
+      - ./tests:/scores:ro

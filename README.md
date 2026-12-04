@@ -35,12 +35,15 @@ standard library.
 
 The score file path is selected in `app/Utils.py`. When the console game runs
 on Windows, it reads and writes `Scores.txt` in the project root. On Linux,
-including the service container, the path is `/Scores.txt`.
+including the service container, the application uses `/Scores.txt`.
 
 The score service listens inside its environment on `0.0.0.0:5000` with debug
 mode disabled. Docker Compose publishes that internal port as
-`http://localhost:8777/` on the host. The standard Docker image starts with an
-initial `/Scores.txt` containing `0`.
+`http://localhost:8777/` on the host. The image contains no score data: in the
+container, `/Scores.txt` points to `/scores/Scores.txt`, where Compose mounts a
+persistent named volume. Before the service starts, it creates the score file
+with `0` only if no score file exists; existing scores are left unchanged.
+Rebuilding the image and recreating the service therefore preserve the score.
 
 ## Start the console game
 
@@ -80,7 +83,7 @@ publishing to Docker Hub. The direct `docker run` command is recorded in
 ## Run the isolated browser test
 
 The isolated test uses `tests/Scores.txt`, which contains `100`. The test
-Compose override mounts this dedicated fixture read-only at `/Scores.txt`;
+Compose override mounts this dedicated fixture directory read-only at `/scores`;
 it does not mount or modify the console's real `Scores.txt`. Ensure the fixture
 exists before starting the container. The test accepts scores from 1 through
 1000; this is only the browser test's acceptance condition and is not a maximum

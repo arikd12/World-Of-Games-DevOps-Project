@@ -4,7 +4,7 @@ from pathlib import Path
 
 SCORES_FILE_NAME = "Scores.txt"
 SCORES_FILE_PATH = (
-    Path("/Scores.txt")
+    Path("/Scores.txt").resolve()
     if os.name != "nt"
     else Path(__file__).resolve().parent.parent / SCORES_FILE_NAME
 )

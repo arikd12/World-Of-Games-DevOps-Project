@@ -6,7 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
-COPY Scores.txt /Scores.txt
+RUN mkdir /scores && ln -s /scores/Scores.txt /Scores.txt
 
 EXPOSE 5000
 

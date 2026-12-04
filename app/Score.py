@@ -9,6 +9,37 @@ class ScoreError(Exception):
     """Raised when the saved score cannot be read or updated."""
 
 
+def initialize_score_file():
+    score_path = Path(SCORES_FILE_PATH)
+    created = False
+    try:
+        with score_path.open("x", encoding="utf-8", newline="\n") as score_file:
+            created = True
+            score_file.write("0\n")
+            score_file.flush()
+            os.fsync(score_file.fileno())
+    except FileExistsError:
+        if not score_path.is_file():
+            raise ScoreError(
+                f"Could not initialize {SCORES_FILE_NAME}: "
+                "the path is not a regular file."
+            )
+    except OSError as error:
+        cleanup_error = None
+        if created:
+            try:
+                score_path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup_exception:
+                cleanup_error = cleanup_exception
+
+        message = f"Could not initialize {SCORES_FILE_NAME}: {error}"
+        if cleanup_error is not None:
+            message += f" Partial score file cleanup also failed: {cleanup_error}"
+        raise ScoreError(message) from error
+
+
 def _read_score(score_path):
     try:
         with score_path.open("r", encoding="utf-8") as score_file:

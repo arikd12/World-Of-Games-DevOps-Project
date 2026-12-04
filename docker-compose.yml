@@ -6,3 +6,8 @@ services:
       dockerfile: Dockerfile
     ports:
       - "8777:5000"
+    volumes:
+      - scores-data:/scores
+
+volumes:
+  scores-data:

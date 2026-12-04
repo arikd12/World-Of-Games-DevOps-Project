@@ -1,6 +1,6 @@
 from flask import Flask
 
-from .Score import ScoreError, get_score
+from .Score import ScoreError, get_score, initialize_score_file
 
 
 app = Flask(__name__)
@@ -38,6 +38,7 @@ def index():
 
 
 def score_server():
+    initialize_score_file()
     app.run(host="0.0.0.0", port=5000, debug=False)
 
 
