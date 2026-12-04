@@ -2,7 +2,9 @@ services:
   mysql:
     volumes:
       - mysql-test-data:/var/lib/mysql
-      - ./tests/mysql-init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+  initialize-score:
+    volumes:
+      - ./tests/mysql-seed.sql:/seed-score.sql:ro
 
 volumes:
   mysql-test-data:

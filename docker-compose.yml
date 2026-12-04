@@ -5,8 +5,8 @@ services:
       context: .
       dockerfile: Dockerfile
     depends_on:
-      mysql:
-        condition: service_healthy
+      initialize-score:
+        condition: service_completed_successfully
     environment:
       MYSQL_HOST: mysql
       MYSQL_PORT: 3306
@@ -15,6 +15,37 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
       - "8777:5000"
+  migrate:
+    image: docker.io/arikd12/world-of-games-scores:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: games
+      MYSQL_USER: ${MYSQL_USER:-games_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+  initialize-score:
+    image: mysql:8.4
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: games
+      MYSQL_USER: ${MYSQL_USER:-games_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    volumes:
+      - ./db/seed-score.sql:/seed-score.sql:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - 'mysql --protocol=TCP --host="$$MYSQL_HOST" --port="$$MYSQL_PORT" --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" < /seed-score.sql'
   mysql:
     image: mysql:8.4
     environment:
@@ -26,11 +57,10 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
     healthcheck:
       test:
         - CMD-SHELL
-        - mysql --protocol=TCP --host=127.0.0.1 --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" --execute='SELECT 1 FROM users_scores WHERE id = 1' > /dev/null
+        - mysql --protocol=TCP --host=127.0.0.1 --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" --execute='SELECT 1' > /dev/null
       interval: 5s
       timeout: 5s
       retries: 12
