@@ -97,6 +97,20 @@ class WebGameTests(unittest.TestCase):
         )
 
         self.assertIn(b"That was not the right number", response.data)
+        result_path = response.request.path
+        round_id = game_path.rsplit("/", 1)[1]
+        self.assertEqual(result_path, f"/result/{round_id}")
+        self.assertIn(b"No score was added.", response.data)
+
+        refreshed_result = self.client.get(result_path)
+        self.assertIn(b"That was not the right number", refreshed_result.data)
+        duplicate_submission = self.client.post(
+            game_path,
+            data={"answer": "1"},
+            follow_redirects=True,
+        )
+        self.assertEqual(duplicate_submission.request.path, result_path)
+        self.assertIn(b"No score was added.", duplicate_submission.data)
         add_score.assert_not_called()
         generate_number.assert_called_once_with(5)
 
