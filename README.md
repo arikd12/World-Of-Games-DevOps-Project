@@ -35,7 +35,8 @@ The games otherwise use Python's standard library.
 MySQL is the only source of truth for scores. Docker Compose starts MySQL 8.4
 with schema `games` and table `users_scores`. The table's `id` primary key
 identifies the shared total row (`id = 1`); `score` stores its non-negative
-total. The database initialization script creates this row at `0` for a new
+total. Wins use an atomic increment in a transaction so concurrent updates are
+not lost. The database initialization script creates this row at `0` for a new
 database volume.
 
 Create a `.env` file in the project root with local development credentials

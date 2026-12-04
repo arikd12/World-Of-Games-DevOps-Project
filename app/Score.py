@@ -28,6 +28,7 @@ def _connect():
             database=os.getenv("MYSQL_DATABASE", "games"),
             user=mysql_user,
             password=mysql_password,
+            autocommit=False,
             connection_timeout=5,
         )
     except mysql.connector.Error as error:
@@ -65,6 +66,7 @@ def add_score(difficulty):
     connection = _connect()
     cursor = None
     try:
+        connection.start_transaction()
         cursor = connection.cursor()
         cursor.execute(
             "UPDATE users_scores SET score = score + %s WHERE id = %s",
