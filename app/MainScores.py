@@ -1,24 +1,15 @@
-from flask import Flask
+import os
+import secrets
+
+from flask import Flask, render_template
 
 from .Score import ScoreError, get_score
+from .WebGames import games
 
 
 app = Flask(__name__)
-
-
-def _score_page(body):
-    return (
-        "<!doctype html>\n"
-        '<html lang="en">\n'
-        "<head>\n"
-        '  <meta charset="utf-8">\n'
-        "  <title>Scores Game</title>\n"
-        "</head>\n"
-        "<body>\n"
-        f"  {body}\n"
-        "</body>\n"
-        "</html>\n"
-    )
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.register_blueprint(games)
 
 
 @app.route("/", methods=["GET"])
@@ -27,14 +18,17 @@ def index():
         score = get_score()
     except ScoreError as error:
         app.logger.error("Could not load the score: %s", error)
-        error_message = (
-            '<h1>The score is '
-            '<span id="score" style="color: red;">Score could not be loaded.</span>'
-            "</h1>"
-        )
-        return _score_page(error_message), 500
+        return render_template(
+            "index.html",
+            score=None,
+            score_error="Score could not be loaded.",
+        ), 500
 
-    return _score_page(f'<h1>The score is <span id="score">{score}</span></h1>')
+    return render_template(
+        "index.html",
+        score=score,
+        score_error=None,
+    )
 
 
 def score_server():

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Memory Game | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">Difficulty {{ current_round.difficulty }}</p>
+  <h1>Memory Game</h1>
+  {% if error %}
+    <p class="notice error" role="alert">{{ error }}</p>
+  {% endif %}
+  {% if current_round.status == "preview" %}
+    <p>Remember these {{ current_round.difficulty }} numbers:</p>
+    <p class="sequence" aria-label="Sequence to remember">{{ current_round.sequence|join(" ") }}</p>
+    <p id="preview-message">The sequence will disappear in a moment.</p>
+    <form id="memory-ready" method="post">
+      <input type="hidden" name="action" value="ready">
+    </form>
+    <noscript><p class="notice error">JavaScript is required to continue after the sequence preview.</p></noscript>
+    <script>
+      window.setTimeout(function () {
+        document.getElementById("memory-ready").requestSubmit();
+      }, 700);
+    </script>
+  {% elif current_round.status == "playing" %}
+    <p>Enter the numbers in the same order, separated by spaces.</p>
+    <form method="post" class="form-stack">
+      <label for="answer">Your sequence</label>
+      <input id="answer" name="answer" type="text" inputmode="numeric" autocomplete="off" required>
+      <button class="button" type="submit">Check sequence</button>
+    </form>
+  {% elif current_round.status == "scoring" %}
+    <p role="status">Correct! Saving your score…</p>
+  {% elif current_round.won %}
+    <p class="result win">You remembered the sequence!</p>
+    {% if current_round.score_saved %}
+      <p>Your score has been updated.</p>
+    {% else %}
+      <p class="notice error">You won, but your score could not be saved.</p>
+    {% endif %}
+    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
+  {% else %}
+    <p class="result loss">That sequence was not correct. Better luck next time!</p>
+    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
+  {% endif %}
+{% endblock %}

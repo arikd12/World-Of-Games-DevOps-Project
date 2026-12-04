@@ -1,7 +1,7 @@
 # World of Games
 
-A Python command-line game collection with a Flask score page and a Selenium
-end-to-end browser test.
+A Python game collection with a command-line interface, a Flask web interface,
+and a Selenium end-to-end browser test.
 
 ## Components
 
@@ -10,7 +10,8 @@ end-to-end browser test.
 - `app/MemoryGame.py`, `app/GuessGame.py`, and
   `app/CurrencyRouletteGame.py` implement the games.
 - `app/Score.py` reads and updates the shared score in MySQL.
-- `app/MainScores.py` serves the current score as a web page.
+- `app/MainScores.py` serves the introduction, game selection, three game pages,
+  and the current shared score.
 - `tests/e2e.py` opens the score page in Chrome and validates the displayed
   score.
 
@@ -80,13 +81,16 @@ $env:MYSQL_PASSWORD = "<the MYSQL_PASSWORD value from .env>"
 py -m app.MainGame
 ```
 
-The score page can also be run directly on the host with the same environment:
+The web interface can also be run directly on the host with the same environment:
 
 ```powershell
 py -m app.MainScores
 ```
 
-It is available at `http://127.0.0.1:5000/`.
+Open `http://127.0.0.1:5000/` for the introduction page, then choose a game and
+difficulty. Game rounds are held on the server; only the sequence shown in the
+Memory Game preview is sent to the browser. The browser's submitted answer is
+checked against the server-side round state.
 
 ## Start the Docker service
 
@@ -96,9 +100,10 @@ After creating `.env`, run:
 docker compose up --build -d
 ```
 
-Open `http://localhost:8777/`. Compose waits for MySQL readiness, completes the
-migration and score initialization, and only then starts the web service. Stop
-the containers while preserving the database with:
+Open `http://localhost:8777/` for the introduction page. Use the game-selection
+page to choose one of the three games and a difficulty. Compose waits for MySQL
+readiness, completes the migration and score initialization, and only then
+starts the web service. Stop the containers while preserving the database with:
 
 ```powershell
 docker compose down

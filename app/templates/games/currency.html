@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Currency Roulette | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">Difficulty {{ current_round.difficulty }}</p>
+  <h1>Currency Roulette</h1>
+  {% if error %}
+    <p class="notice error" role="alert">{{ error }}</p>
+  {% endif %}
+  {% if current_round.status == "playing" %}
+    <p>How much is ${{ current_round.usd_amount }} in ILS? Enter your estimate.</p>
+    <form method="post" class="form-stack">
+      <label for="answer">Your estimate in ILS</label>
+      <input id="answer" name="answer" type="number" min="0" step="any" inputmode="decimal" required>
+      <button class="button" type="submit">Check estimate</button>
+    </form>
+  {% elif current_round.status == "scoring" %}
+    <p role="status">Correct! Saving your score…</p>
+  {% elif current_round.won %}
+    <p class="result win">Your estimate was within the allowed range!</p>
+    {% if current_round.score_saved %}
+      <p>Your score has been updated.</p>
+    {% else %}
+      <p class="notice error">You won, but your score could not be saved.</p>
+    {% endif %}
+    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
+  {% else %}
+    <p class="result loss">Your estimate was outside the allowed range. Better luck next time!</p>
+    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
+  {% endif %}
+{% endblock %}

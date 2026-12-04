@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Choose a game | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">Game setup</p>
+  <h1>Choose a game and difficulty</h1>
+  <p>Difficulty ranges from 1 (easiest) to 5 (hardest).</p>
+  {% if error %}
+    <p class="notice error" role="alert">{{ error }}</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('games.select_game') }}" class="form-stack">
+    <fieldset>
+      <legend>Select a game</legend>
+      <label class="choice">
+        <input type="radio" name="game" value="memory" required>
+        <span><strong>Memory Game</strong><small>Remember a sequence of numbers.</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="game" value="guess">
+        <span><strong>Guess Game</strong><small>Guess the number chosen by the computer.</small></span>
+      </label>
+      <label class="choice">
+        <input type="radio" name="game" value="currency">
+        <span><strong>Currency Roulette</strong><small>Estimate a USD-to-ILS conversion.</small></span>
+      </label>
+    </fieldset>
+    <label for="difficulty">Difficulty</label>
+    <select id="difficulty" name="difficulty" required>
+      <option value="">Select difficulty</option>
+      {% for level in range(1, 6) %}
+        <option value="{{ level }}">{{ level }}</option>
+      {% endfor %}
+    </select>
+    <button class="button" type="submit">Start game</button>
+  </form>
+{% endblock %}

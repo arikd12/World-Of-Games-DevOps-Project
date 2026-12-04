@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Welcome | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">A collection of quick challenges</p>
+  <h1>Welcome to the World of Games</h1>
+  <p>Choose a game, pick a difficulty, and see how you do.</p>
+  <p class="score-card">
+    Shared score:
+    {% if score_error %}
+      <span id="score" class="score unavailable">{{ score_error }}</span>
+    {% else %}
+      <span id="score" class="score">{{ score }}</span>
+    {% endif %}
+  </p>
+  <a class="button" href="{{ url_for('games.select_game') }}">Choose a game</a>
+{% endblock %}
