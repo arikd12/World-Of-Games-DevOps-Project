@@ -94,8 +94,10 @@ difficulty. Each game has its own page, followed by a result page that reports
 the outcome and the persisted shared score. Memory Game shows its sequence for
 0.7 seconds, removes the preview from the page, and then presents the answer
 form. The server keeps the authoritative round state and validates every
-answer. Currency Roulette reports an exchange-rate API failure and cancels the
-round if it cannot retrieve a current rate.
+answer. Each round has an opaque ID, and its result remains tied to that round:
+refreshing the result or resubmitting its answer cannot award points twice.
+Currency Roulette reports an exchange-rate API failure and cancels the round if
+it cannot retrieve a current rate.
 
 ## Start the Docker service
 

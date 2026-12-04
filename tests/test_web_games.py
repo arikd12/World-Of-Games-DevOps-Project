@@ -14,6 +14,11 @@ class WebGameTests(unittest.TestCase):
         with WebGames.ROUND_LOCK:
             WebGames.ROUND_STORE.clear()
 
+    def _game_path(self, game):
+        with self.client.session_transaction() as browser_session:
+            round_id = browser_session["round_ids"][game]
+        return f"/games/{game}/{round_id}"
+
     @patch("app.MainScores.get_score", return_value=42)
     def test_introduction_displays_score_and_links_to_game_selection(self, get_score):
         response = self.client.get("/")
@@ -34,37 +39,59 @@ class WebGameTests(unittest.TestCase):
             data={"game": "guess", "difficulty": "5"},
         )
         self.assertEqual(response.status_code, 303)
+        game_path = self._game_path("guess")
 
         with self.client.session_transaction() as browser_session:
             round_id = browser_session["round_ids"]["guess"]
             self.assertNotIn("secret_number", browser_session)
         self.assertEqual(WebGames.ROUND_STORE[round_id]["secret_number"], 4)
 
-        page = self.client.get("/games/guess")
+        page = self.client.get(game_path)
         self.assertEqual(page.status_code, 200)
         self.assertNotIn(b"secret_number", page.data)
 
         response = self.client.post(
-            "/games/guess",
+            game_path,
             data={"answer": "4", "secret_number": "1"},
             follow_redirects=True,
         )
         self.assertIn(b"Correct guess!", response.data)
-        self.assertEqual(response.request.path, "/result/guess")
+        result_path = response.request.path
+        self.assertEqual(result_path, f"/result/{round_id}")
         self.assertIn(b"The shared score is now", response.data)
         self.assertIn(b">57</strong>", response.data)
-        self.client.post("/games/guess", data={"answer": "4"})
+        self.assertIn(b"Play again", response.data)
 
-        generate_number.assert_called_once_with(5)
+        refreshed_result = self.client.get(result_path)
+        self.assertIn(b"Correct guess!", refreshed_result.data)
+        self.assertIn(b">57</strong>", refreshed_result.data)
+        add_score.assert_called_once_with(5)
+
+        duplicate_submission = self.client.post(
+            game_path,
+            data={"answer": "4"},
+            follow_redirects=True,
+        )
+        self.assertEqual(duplicate_submission.request.path, result_path)
+        self.assertIn(b">57</strong>", duplicate_submission.data)
+
+        self.client.post("/games", data={"game": "guess", "difficulty": "5"})
+        old_round_result = self.client.get(result_path)
+        self.assertIn(b"Correct guess!", old_round_result.data)
+        self.assertIn(b">57</strong>", old_round_result.data)
+
+        self.assertEqual(generate_number.call_count, 2)
+        generate_number.assert_called_with(5)
         add_score.assert_called_once_with(5)
 
     @patch("app.WebGames.add_score")
     @patch("app.WebGames.generate_number", return_value=4)
     def test_client_cannot_replace_guess_secret(self, generate_number, add_score):
         self.client.post("/games", data={"game": "guess", "difficulty": "5"})
+        game_path = self._game_path("guess")
 
         response = self.client.post(
-            "/games/guess",
+            game_path,
             data={"answer": "1", "secret_number": "1"},
             follow_redirects=True,
         )
@@ -90,16 +117,17 @@ class WebGameTests(unittest.TestCase):
             round_id = browser_session["round_ids"]["memory"]
             self.assertNotIn("sequence", browser_session)
         self.assertEqual(WebGames.ROUND_STORE[round_id]["sequence"], [7, 11])
+        game_path = self._game_path("memory")
 
         response = self.client.post(
-            "/games/memory",
+            game_path,
             data={"action": "ready"},
             follow_redirects=True,
         )
         self.assertNotIn(b">7 11</p>", response.data)
 
         response = self.client.post(
-            "/games/memory",
+            game_path,
             data={"answer": "7 11"},
             follow_redirects=True,
         )
@@ -123,7 +151,7 @@ class WebGameTests(unittest.TestCase):
         self.assertNotIn(b"13.00", response.data)
 
         response = self.client.post(
-            "/games/currency",
+            self._game_path("currency"),
             data={"answer": "12.5", "lower": "0", "upper": "999"},
             follow_redirects=True,
         )
@@ -146,7 +174,7 @@ class WebGameTests(unittest.TestCase):
         )
 
         response = self.client.post(
-            "/games/currency",
+            self._game_path("currency"),
             data={"answer": "100", "lower": "0", "upper": "1000"},
             follow_redirects=True,
         )
@@ -176,9 +204,10 @@ class WebGameTests(unittest.TestCase):
         self, generate_number, add_score
     ):
         self.client.post("/games", data={"game": "guess", "difficulty": "2"})
+        game_path = self._game_path("guess")
 
         response = self.client.post(
-            "/games/guess",
+            game_path,
             data={"answer": "3"},
         )
 
@@ -193,9 +222,10 @@ class WebGameTests(unittest.TestCase):
         self, generate_number, add_score
     ):
         self.client.post("/games", data={"game": "guess", "difficulty": "1"})
+        game_path = self._game_path("guess")
 
         response = self.client.post(
-            "/games/guess",
+            game_path,
             data={"answer": "1"},
             follow_redirects=True,
         )

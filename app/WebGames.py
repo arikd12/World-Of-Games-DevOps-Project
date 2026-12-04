@@ -67,9 +67,7 @@ def _public_round(game, state):
     return public
 
 
-def _get_round(game):
-    round_ids = session.get("round_ids", {})
-    round_id = round_ids.get(game)
+def _get_round_by_id(game, round_id):
     if not round_id:
         return None, None
 
@@ -77,10 +75,15 @@ def _get_round(game):
     with ROUND_LOCK:
         _purge_expired_rounds(now)
         state = ROUND_STORE.get(round_id)
-        if state is None or state["game"] != game:
+        if state is None or (game is not None and state["game"] != game):
             return None, None
         state["last_activity"] = now
         return round_id, _copy_round(state)
+
+
+def _get_round(game):
+    round_id = session.get("round_ids", {}).get(game)
+    return _get_round_by_id(game, round_id)
 
 
 def _create_round(game, difficulty):
@@ -108,7 +111,12 @@ def _create_round(game, difficulty):
     with ROUND_LOCK:
         _purge_expired_rounds(now)
         if previous_round_id:
-            ROUND_STORE.pop(previous_round_id, None)
+            previous_state = ROUND_STORE.get(previous_round_id)
+            if previous_state and previous_state["status"] not in (
+                "scoring",
+                "complete",
+            ):
+                del ROUND_STORE[previous_round_id]
         ROUND_STORE[round_id] = state
 
     round_ids[game] = round_id
@@ -199,42 +207,48 @@ def select_game():
         ), 400
 
     try:
-        _create_round(game, difficulty)
+        round_id = _create_round(game, difficulty)
     except RuntimeError as error:
         current_app.logger.warning("Could not start %s round: %s", game, error)
         return _redirect_to_selection(
             "Currency Roulette could not start because the USD-to-ILS "
             "exchange-rate API is unavailable. Please try again."
         )
-    return redirect(url_for(f"games.{game}"), code=303)
+    return redirect(url_for(f"games.{game}", round_id=round_id), code=303)
 
 
-@games.route("/result/<game>", methods=["GET"])
-def result(game):
-    if game not in GAME_TITLES:
-        abort(404)
-
-    _, state = _get_round(game)
+@games.route("/result/<round_id>", methods=["GET"])
+def result(round_id):
+    _, state = _get_round_by_id(None, round_id)
     if state is None:
-        return _redirect_to_selection("Choose a game to start a new round.")
+        abort(404)
+    game = state["game"]
     if state["status"] not in ("scoring", "complete"):
-        return redirect(url_for(f"games.{game}"))
+        return redirect(url_for(f"games.{game}", round_id=round_id))
     return render_template(
         "games/result.html",
         game=game,
         title=GAME_TITLES[game],
+        round_id=round_id,
         current_round=_public_round(game, state),
     )
 
 
-@games.route("/games/memory", methods=["GET", "POST"])
-def memory():
-    round_id, state = _get_round("memory")
+@games.route("/games/memory", defaults={"round_id": None}, methods=["GET", "POST"])
+@games.route("/games/memory/<round_id>", methods=["GET", "POST"])
+def memory(round_id):
+    if round_id is None:
+        round_id, state = _get_round("memory")
+        if state is None:
+            return _redirect_to_selection("Choose a game to start a new round.")
+        return redirect(url_for("games.memory", round_id=round_id), code=303)
+
+    round_id, state = _get_round_by_id("memory", round_id)
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
         if state["status"] in ("scoring", "complete"):
-            return redirect(url_for("games.result", game="memory"))
+            return redirect(url_for("games.result", round_id=round_id))
         return _render_round("memory", state)
 
     if state["status"] == "preview":
@@ -247,12 +261,12 @@ def memory():
             if stored_state is not None and stored_state["status"] == "preview":
                 stored_state["status"] = "playing"
                 stored_state["last_activity"] = time.monotonic()
-        return redirect(url_for("games.memory"), code=303)
+        return redirect(url_for("games.memory", round_id=round_id), code=303)
 
     if request.form.get("action") == "ready":
-        return redirect(url_for("games.memory"), code=303)
+        return redirect(url_for("games.memory", round_id=round_id), code=303)
     if state["status"] != "playing":
-        return redirect(url_for("games.result", game="memory"), code=303)
+        return redirect(url_for("games.result", round_id=round_id), code=303)
 
     raw_answer = request.form.get("answer", "")
     values = raw_answer.split()
@@ -271,20 +285,27 @@ def memory():
         )
 
     _finish_round(round_id, is_list_equal(state["sequence"], answer))
-    return redirect(url_for("games.result", game="memory"), code=303)
+    return redirect(url_for("games.result", round_id=round_id), code=303)
 
 
-@games.route("/games/guess", methods=["GET", "POST"])
-def guess():
-    round_id, state = _get_round("guess")
+@games.route("/games/guess", defaults={"round_id": None}, methods=["GET", "POST"])
+@games.route("/games/guess/<round_id>", methods=["GET", "POST"])
+def guess(round_id):
+    if round_id is None:
+        round_id, state = _get_round("guess")
+        if state is None:
+            return _redirect_to_selection("Choose a game to start a new round.")
+        return redirect(url_for("games.guess", round_id=round_id), code=303)
+
+    round_id, state = _get_round_by_id("guess", round_id)
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
         if state["status"] in ("scoring", "complete"):
-            return redirect(url_for("games.result", game="guess"))
+            return redirect(url_for("games.result", round_id=round_id))
         return _render_round("guess", state)
     if state["status"] != "playing":
-        return redirect(url_for("games.result", game="guess"), code=303)
+        return redirect(url_for("games.result", round_id=round_id), code=303)
 
     try:
         answer = int(request.form.get("answer", ""))
@@ -299,20 +320,27 @@ def guess():
         )
 
     _finish_round(round_id, compare_results(answer, state["secret_number"]))
-    return redirect(url_for("games.result", game="guess"), code=303)
+    return redirect(url_for("games.result", round_id=round_id), code=303)
 
 
-@games.route("/games/currency", methods=["GET", "POST"])
-def currency():
-    round_id, state = _get_round("currency")
+@games.route("/games/currency", defaults={"round_id": None}, methods=["GET", "POST"])
+@games.route("/games/currency/<round_id>", methods=["GET", "POST"])
+def currency(round_id):
+    if round_id is None:
+        round_id, state = _get_round("currency")
+        if state is None:
+            return _redirect_to_selection("Choose a game to start a new round.")
+        return redirect(url_for("games.currency", round_id=round_id), code=303)
+
+    round_id, state = _get_round_by_id("currency", round_id)
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
         if state["status"] in ("scoring", "complete"):
-            return redirect(url_for("games.result", game="currency"))
+            return redirect(url_for("games.result", round_id=round_id))
         return _render_round("currency", state)
     if state["status"] != "playing":
-        return redirect(url_for("games.result", game="currency"), code=303)
+        return redirect(url_for("games.result", round_id=round_id), code=303)
 
     try:
         answer = Decimal(request.form.get("answer", ""))
@@ -325,4 +353,4 @@ def currency():
 
     won = is_guess_correct(answer, state["lower"], state["upper"])
     _finish_round(round_id, won)
-    return redirect(url_for("games.result", game="currency"), code=303)
+    return redirect(url_for("games.result", round_id=round_id), code=303)

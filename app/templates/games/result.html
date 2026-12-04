@@ -35,7 +35,7 @@
     <p>No score was added.</p>
   {% endif %}
   {% if current_round.status == "scoring" %}
-    <a class="button" href="{{ url_for('games.result', game=game) }}">Check result</a>
+    <a class="button" href="{{ url_for('games.result', round_id=round_id) }}">Check result</a>
   {% else %}
     <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
   {% endif %}
