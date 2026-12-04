@@ -1,114 +1,103 @@
 import os
-import tempfile
-from pathlib import Path
 
-from .Utils import SCORES_FILE_NAME, SCORES_FILE_PATH
+import mysql.connector
+
+
+SHARED_SCORE_ID = 1
 
 
 class ScoreError(Exception):
     """Raised when the saved score cannot be read or updated."""
 
 
-def initialize_score_file():
-    score_path = Path(SCORES_FILE_PATH)
-    created = False
+def _connect():
+    mysql_user = os.getenv("MYSQL_USER")
+    mysql_password = os.getenv("MYSQL_PASSWORD")
+    if mysql_user is None or mysql_password is None:
+        raise ScoreError("MYSQL_USER and MYSQL_PASSWORD must be configured.")
+
     try:
-        with score_path.open("x", encoding="utf-8", newline="\n") as score_file:
-            created = True
-            score_file.write("0\n")
-            score_file.flush()
-            os.fsync(score_file.fileno())
-    except FileExistsError:
-        if not score_path.is_file():
-            raise ScoreError(
-                f"Could not initialize {SCORES_FILE_NAME}: "
-                "the path is not a regular file."
-            )
-    except OSError as error:
-        cleanup_error = None
-        if created:
-            try:
-                score_path.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError as cleanup_exception:
-                cleanup_error = cleanup_exception
+        mysql_port = int(os.getenv("MYSQL_PORT", "3306"))
+    except ValueError as error:
+        raise ScoreError("MYSQL_PORT must be a whole number.") from error
 
-        message = f"Could not initialize {SCORES_FILE_NAME}: {error}"
-        if cleanup_error is not None:
-            message += f" Partial score file cleanup also failed: {cleanup_error}"
-        raise ScoreError(message) from error
-
-
-def _read_score(score_path):
     try:
-        with score_path.open("r", encoding="utf-8") as score_file:
-            saved_score = score_file.read().strip()
-    except FileNotFoundError:
-        return 0
-    except OSError as error:
-        raise ScoreError(f"Could not read {SCORES_FILE_NAME}: {error}") from error
-
-    if not saved_score:
-        raise ScoreError(
-            f"{SCORES_FILE_NAME} is empty; it must contain one "
-            "non-negative whole number."
+        return mysql.connector.connect(
+            host=os.getenv("MYSQL_HOST", "127.0.0.1"),
+            port=mysql_port,
+            database=os.getenv("MYSQL_DATABASE", "games"),
+            user=mysql_user,
+            password=mysql_password,
+            connection_timeout=5,
         )
-    if not saved_score.isascii() or not saved_score.isdecimal():
-        raise ScoreError(
-            f"Invalid score in {SCORES_FILE_NAME}; it must contain exactly "
-            "one non-negative whole number."
-        )
-
-    return int(saved_score)
-
-
-def _write_score(score_path, score):
-    temporary_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=score_path.parent,
-            prefix=f".{score_path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as score_file:
-            temporary_path = Path(score_file.name)
-            score_file.write(f"{score}\n")
-            score_file.flush()
-            os.fsync(score_file.fileno())
-
-        os.replace(temporary_path, score_path)
-    except OSError as error:
-        cleanup_error = None
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError as cleanup_exception:
-                cleanup_error = cleanup_exception
-
-        message = f"Could not write {SCORES_FILE_NAME}: {error}"
-        if cleanup_error is not None:
-            message += f" Temporary score file cleanup also failed: {cleanup_error}"
-        raise ScoreError(message) from error
+    except mysql.connector.Error as error:
+        raise ScoreError(f"Could not connect to MySQL: {error}") from error
 
 
 def get_score():
-    return _read_score(Path(SCORES_FILE_PATH))
+    connection = _connect()
+    cursor = None
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "SELECT score FROM users_scores WHERE id = %s",
+            (SHARED_SCORE_ID,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise ScoreError(
+                f"The shared score row with id {SHARED_SCORE_ID} is missing."
+            )
+        return int(row[0])
+    except mysql.connector.Error as error:
+        raise ScoreError(f"Could not read the score from MySQL: {error}") from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        connection.close()
 
 
 def add_score(difficulty):
     if type(difficulty) is not int or not 1 <= difficulty <= 5:
         raise ValueError("difficulty must be a whole number between 1 and 5")
 
-    score_path = Path(SCORES_FILE_PATH)
-    current_score = get_score()
-    POINTS_OF_WINNING = (difficulty * 3) + 5
-    new_score = current_score + POINTS_OF_WINNING
-    _write_score(score_path, new_score)
+    points = (difficulty * 3) + 5
+    connection = _connect()
+    cursor = None
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "UPDATE users_scores SET score = score + %s WHERE id = %s",
+            (points, SHARED_SCORE_ID),
+        )
+        if cursor.rowcount != 1:
+            raise ScoreError(
+                f"The shared score row with id {SHARED_SCORE_ID} "
+                "was not updated."
+            )
 
-    return new_score
+        cursor.execute(
+            "SELECT score FROM users_scores WHERE id = %s",
+            (SHARED_SCORE_ID,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise ScoreError(
+                f"The shared score row with id {SHARED_SCORE_ID} is missing."
+            )
+
+        connection.commit()
+        return int(row[0])
+    except mysql.connector.Error as error:
+        try:
+            connection.rollback()
+        except mysql.connector.Error as rollback_error:
+            raise ScoreError(
+                f"Could not update the score in MySQL: {error}; "
+                f"rollback also failed: {rollback_error}"
+            ) from error
+        raise ScoreError(f"Could not update the score in MySQL: {error}") from error
+    finally:
+        if cursor is not None:
+            cursor.close()
+        connection.close()

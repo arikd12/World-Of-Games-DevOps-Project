@@ -1,4 +1,2 @@
-Build and start the score service with Docker Compose using `docker compose up --build -d`. It is available at http://localhost:8777/; stop it with `docker compose down`.
-
-To run the image directly after building it:
-docker run --rm -p 8777:5000 -v world-of-games-scores:/scores docker.io/arikd12/world-of-games-scores:latest
+Build and start the application and MySQL database with Docker Compose:
+docker compose up --build -d

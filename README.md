@@ -9,8 +9,7 @@ end-to-end browser test.
   to the games.
 - `app/MemoryGame.py`, `app/GuessGame.py`, and
   `app/CurrencyRouletteGame.py` implement the games.
-- `app/Score.py` reads and updates the saved score; `app/Utils.py` configures
-  the score file path.
+- `app/Score.py` reads and updates the shared score in MySQL.
 - `app/MainScores.py` serves the current score as a web page.
 - `tests/e2e.py` opens the score page in Chrome and validates the displayed
   score.
@@ -19,6 +18,7 @@ end-to-end browser test.
 
 - Python 3.8 or later.
 - Flask (`Flask>=2.3`) for the score service.
+- MySQL Connector/Python (`mysql-connector-python>=8.4`) for score persistence.
 - Selenium (`selenium>=4.0`) for the browser test; Chrome must be installed.
 - Currency Roulette may require internet access.
 
@@ -28,78 +28,88 @@ Install the Python dependencies from the project root:
 py -m pip install -r requirements.txt
 ```
 
-`requirements.txt` lists Flask and Selenium. The games otherwise use Python's
-standard library.
+The games otherwise use Python's standard library.
 
 ## Configuration and score storage
 
-The score file path is selected in `app/Utils.py`. When the console game runs
-on Windows, it reads and writes `Scores.txt` in the project root. On Linux,
-including the service container, the application uses `/Scores.txt`.
+MySQL is the only source of truth for scores. Docker Compose starts MySQL 8.4
+with schema `games` and table `users_scores`. The table's `id` primary key
+identifies the shared total row (`id = 1`); `score` stores its non-negative
+total. The database initialization script creates this row at `0` for a new
+database volume.
 
-The score service listens inside its environment on `0.0.0.0:5000` with debug
-mode disabled. Docker Compose publishes that internal port as
-`http://localhost:8777/` on the host. The image contains no score data: in the
-container, `/Scores.txt` points to `/scores/Scores.txt`, where Compose mounts a
-persistent named volume. Before the service starts, it creates the score file
-with `0` only if no score file exists; existing scores are left unchanged.
-Rebuilding the image and recreating the service therefore preserve the score.
+Create a `.env` file in the project root with local development credentials
+(the file is ignored by Git):
+
+```text
+MYSQL_ROOT_PASSWORD=replace_with_a_local_root_password
+MYSQL_PASSWORD=replace_with_a_local_app_password
+```
+
+The application user defaults to `games_app`; set `MYSQL_USER` in `.env` if you
+want a different name. The database data is stored in the `mysql-data` named
+volume and survives image rebuilds and normal container recreation. Use
+`docker compose down -v` only when you intend to delete that database data.
 
 ## Start the console game
 
-From the project root:
+Start the database from the project root, then configure the host process to
+connect to it:
 
 ```powershell
+docker compose up -d mysql
+$env:MYSQL_HOST = "127.0.0.1"
+$env:MYSQL_PORT = "3306"
+$env:MYSQL_DATABASE = "games"
+$env:MYSQL_USER = "games_app"
+$env:MYSQL_PASSWORD = "<the MYSQL_PASSWORD value from .env>"
 py -m app.MainGame
 ```
 
-To run the score page directly on the host:
+The score page can also be run directly on the host with the same environment:
 
 ```powershell
 py -m app.MainScores
 ```
 
-On Windows, the local score page uses the project-root `Scores.txt` file and
-is available at `http://127.0.0.1:5000/`.
+It is available at `http://127.0.0.1:5000/`.
 
 ## Start the Docker service
 
-From the project root:
+After creating `.env`, run:
 
 ```powershell
 docker compose up --build -d
 ```
 
-Open `http://localhost:8777/`. Stop the service with:
+Open `http://localhost:8777/`. The web service waits until MySQL is healthy.
+Stop the containers while preserving the database with:
 
 ```powershell
 docker compose down
 ```
 
 The image is tagged `docker.io/arikd12/world-of-games-scores:latest` for
-publishing to Docker Hub. The direct `docker run` command is recorded in
-`docker-run-command.txt`.
+publishing to Docker Hub. Use Docker Compose to run it with its required MySQL
+service; the startup command is recorded in `docker-run-command.txt`.
 
 ## Run the isolated browser test
 
-The isolated test uses `tests/Scores.txt`, which contains `100`. The test
-Compose override mounts this dedicated fixture directory read-only at `/scores`;
-it does not mount or modify the console's real `Scores.txt`. Ensure the fixture
-exists before starting the container. The test accepts scores from 1 through
-1000; this is only the browser test's acceptance condition and is not a maximum
-score for the application.
+The test Compose override uses a separate MySQL volume and initializes its
+shared score row to `100` using `tests/mysql-init.sql`. The test accepts scores
+from 1 through 1000; this is only the browser test's acceptance condition and
+is not a maximum score for the application.
 
 With Chrome installed, run these commands from the project root in
 PowerShell:
 
 ```powershell
 py -m pip install -r requirements.txt
-if (-not (Test-Path .\tests\Scores.txt -PathType Leaf)) { throw "Missing tests\Scores.txt fixture" }
-docker compose -f docker-compose.yml -f docker-compose.test.yml up --build -d
+docker compose -p world-of-games-test -f docker-compose.yml -f docker-compose.test.yml up --build -d
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 py tests\e2e.py
 $e2eExitCode = $LASTEXITCODE
-docker compose -f docker-compose.yml -f docker-compose.test.yml down
+docker compose -p world-of-games-test -f docker-compose.yml -f docker-compose.test.yml down -v
 if ($e2eExitCode -ne 0) { exit $e2eExitCode }
 ```
 
