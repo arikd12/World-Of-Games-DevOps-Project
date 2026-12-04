@@ -47,6 +47,19 @@ def get_money_interval(difficulty, t):
     upper = t + tolerance
     return lower, upper
 
+
+def prepare_round(difficulty):
+    usd_amount = generate_usd_amount()
+    exchange_rate = get_exchange_rate()
+    correct_amount = convert_to_ils(usd_amount, exchange_rate)
+    lower, upper = get_money_interval(difficulty, correct_amount)
+    return usd_amount, lower, upper
+
+
+def is_guess_correct(guess, lower, upper):
+    return lower <= guess <= upper
+
+
 def get_guess_from_user(usd_amount):
     while True:
         user_input = input(f"How much is ${usd_amount} in ILS? Enter your estimate: ")
@@ -60,12 +73,9 @@ def get_guess_from_user(usd_amount):
 
 def play(difficulty):
     try:
-        usd_amount = generate_usd_amount()
-        exchange_rate = get_exchange_rate()
+        usd_amount, lower, upper = prepare_round(difficulty)
     except RuntimeError as error:
         print(f"Error: {error}")
         return None
-    correct_amount = convert_to_ils(usd_amount, exchange_rate)
-    lower, upper = get_money_interval(difficulty, correct_amount)
     guess = get_guess_from_user(usd_amount)
-    return lower <= guess <= upper
+    return is_guess_correct(guess, lower, upper)

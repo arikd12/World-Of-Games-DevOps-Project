@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Currency Roulette | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">Difficulty {{ current_round.difficulty }}</p>
+  <h1>Currency Roulette</h1>
+  {% if error %}
+    <p class="notice error" role="alert">{{ error }}</p>
+  {% endif %}
+  {% if current_round.status == "playing" %}
+    <p>How much is ${{ current_round.usd_amount }} in ILS? Enter your estimate.</p>
+    <form method="post" class="form-stack">
+      <label for="answer">Your estimate in ILS</label>
+      <input id="answer" name="answer" type="number" min="0" step="any" inputmode="decimal" required>
+      <button class="button" type="submit">Check estimate</button>
+    </form>
+  {% endif %}
+{% endblock %}

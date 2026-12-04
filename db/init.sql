@@ -1,9 +1,0 @@
-USE games;
-
-CREATE TABLE IF NOT EXISTS users_scores (
-    id INT UNSIGNED NOT NULL PRIMARY KEY,
-    score BIGINT UNSIGNED NOT NULL DEFAULT 0
-);
-
-INSERT IGNORE INTO users_scores (id, score)
-VALUES (1, 0);

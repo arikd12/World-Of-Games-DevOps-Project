@@ -1,7 +1,7 @@
 # World of Games
 
-A Python command-line game collection with a Flask score page and a Selenium
-end-to-end browser test.
+A Python game collection with a command-line interface, a Flask web interface,
+and a Selenium end-to-end browser test.
 
 ## Components
 
@@ -9,8 +9,11 @@ end-to-end browser test.
   to the games.
 - `app/MemoryGame.py`, `app/GuessGame.py`, and
   `app/CurrencyRouletteGame.py` implement the games.
+- `app/WebGames.py` handles game selection, server-side rounds, validation,
+  results, and score updates.
 - `app/Score.py` reads and updates the shared score in MySQL.
-- `app/MainScores.py` serves the current score as a web page.
+- `app/MainScores.py` serves the introduction, game selection, three game pages,
+  and the current shared score.
 - `tests/e2e.py` opens the score page in Chrome and validates the displayed
   score.
 
@@ -18,6 +21,8 @@ end-to-end browser test.
 
 - Python 3.8 or later.
 - Flask (`Flask>=2.3`) for the score service.
+- Alembic (`alembic>=1.13`) and SQLAlchemy (`SQLAlchemy>=2.0,<3`) for schema
+  migrations.
 - MySQL Connector/Python (`mysql-connector-python>=8.4`) for score persistence.
 - Selenium (`selenium>=4.0`) for the browser test; Chrome must be installed.
 - Currency Roulette may require internet access.
@@ -36,8 +41,15 @@ MySQL is the only source of truth for scores. Docker Compose starts MySQL 8.4
 with schema `games` and table `users_scores`. The table's `id` primary key
 identifies the shared total row (`id = 1`); `score` stores its non-negative
 total. Wins use an atomic increment in a transaction so concurrent updates are
-not lost. The database initialization script creates this row at `0` for a new
-database volume.
+not lost. MySQL's `MYSQL_DATABASE` setting creates the empty `games` schema;
+no manual database or table setup is required.
+
+On a fresh volume, MySQL creates the empty `games` schema from
+`MYSQL_DATABASE`; its health check verifies that schema is accessible.
+Initialization then runs in order: database readiness and schema preparation,
+the `migrate` service runs `alembic upgrade head`, `initialize-score` inserts
+the shared row at `0` only if it is missing, and finally the score application
+starts. Test data is seeded separately after migrations.
 
 Create a `.env` file in the project root with local development credentials
 (the file is ignored by Git):
@@ -58,11 +70,11 @@ before reporting an error.
 
 ## Start the console game
 
-Start the database from the project root, then configure the host process to
-connect to it:
+Start the database, migrations, and shared-score initialization from the
+project root, then configure the host process to connect to MySQL:
 
 ```powershell
-docker compose up -d mysql
+docker compose up -d initialize-score
 $env:MYSQL_HOST = "127.0.0.1"
 $env:MYSQL_PORT = "3306"
 $env:MYSQL_DATABASE = "games"
@@ -71,13 +83,21 @@ $env:MYSQL_PASSWORD = "<the MYSQL_PASSWORD value from .env>"
 py -m app.MainGame
 ```
 
-The score page can also be run directly on the host with the same environment:
+The web interface can also be run directly on the host with the same environment:
 
 ```powershell
 py -m app.MainScores
 ```
 
-It is available at `http://127.0.0.1:5000/`.
+Open `http://127.0.0.1:5000/` for the introduction page, then choose a game and
+difficulty. Each game has its own page, followed by a result page that reports
+the outcome and the persisted shared score. Memory Game shows its sequence for
+0.7 seconds, removes the preview from the page, and then presents the answer
+form. The server keeps the authoritative round state and validates every
+answer. Each round has an opaque ID, and its result remains tied to that round:
+refreshing the result or resubmitting its answer cannot award points twice.
+Currency Roulette reports an exchange-rate API failure and cancels the round if
+it cannot retrieve a current rate.
 
 ## Start the Docker service
 
@@ -87,8 +107,10 @@ After creating `.env`, run:
 docker compose up --build -d
 ```
 
-Open `http://localhost:8777/`. The web service waits until MySQL is healthy.
-Stop the containers while preserving the database with:
+Open `http://localhost:8777/` for the introduction page. Use the game-selection
+page to choose one of the three games and a difficulty. Compose waits for MySQL
+readiness, completes the migration and score initialization, and only then
+starts the web service. Stop the containers while preserving the database with:
 
 ```powershell
 docker compose down
@@ -100,10 +122,10 @@ service; the startup command is recorded in `docker-run-command.txt`.
 
 ## Run the isolated browser test
 
-The test Compose override uses a separate MySQL volume and initializes its
-shared score row to `100` using `tests/mysql-init.sql`. The test accepts scores
-from 1 through 1000; this is only the browser test's acceptance condition and
-is not a maximum score for the application.
+The test Compose override uses a separate MySQL volume and seeds its shared
+score row to `100` using `tests/mysql-seed.sql` after migrations. The test
+accepts scores from 1 through 1000; this is only the browser test's acceptance
+condition and is not a maximum score for the application.
 
 With Chrome installed, run these commands from the project root in
 PowerShell:
