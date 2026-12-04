@@ -7,17 +7,60 @@
     <p class="notice error" role="alert">{{ error }}</p>
   {% endif %}
   {% if current_round.status == "preview" %}
-    <p>Remember these {{ current_round.difficulty }} numbers:</p>
-    <p class="sequence" aria-label="Sequence to remember">{{ current_round.sequence|join(" ") }}</p>
-    <p id="preview-message">The sequence will disappear in a moment.</p>
-    <form id="memory-ready" method="post">
+    <div id="sequence-preview">
+      <p>Remember these {{ current_round.difficulty }} numbers:</p>
+      <p class="sequence" aria-label="Sequence to remember">{{ current_round.sequence|join(" ") }}</p>
+      <p id="preview-message">The sequence will disappear in a moment.</p>
+    </div>
+    <form id="memory-ready" method="post" hidden>
       <input type="hidden" name="action" value="ready">
+    </form>
+    <form id="answer-form" method="post" class="form-stack" hidden>
+      <label for="answer">Your sequence</label>
+      <input id="answer" name="answer" type="text" inputmode="numeric" autocomplete="off" required disabled>
+      <button class="button" type="submit" disabled>Check sequence</button>
     </form>
     <noscript><p class="notice error">JavaScript is required to continue after the sequence preview.</p></noscript>
     <script>
-      window.setTimeout(function () {
-        document.getElementById("memory-ready").requestSubmit();
-      }, 700);
+      function startMemoryPreviewTimer() {
+        window.requestAnimationFrame(function () {
+          window.memoryPreviewStartedAt = performance.now();
+          window.setTimeout(function () {
+            window.memoryPreviewDuration = performance.now() - window.memoryPreviewStartedAt;
+            const answerForm = document.getElementById("answer-form");
+            const answerInput = document.getElementById("answer");
+            const answerButton = answerForm.querySelector("button");
+            const preview = document.getElementById("sequence-preview");
+            const readyForm = document.getElementById("memory-ready");
+            preview.replaceWith(answerForm);
+            answerForm.hidden = false;
+            fetch(readyForm.getAttribute("action") || window.location.href, {
+              method: "POST",
+              body: new FormData(readyForm),
+              credentials: "same-origin"
+            }).then(function (response) {
+              if (!response.ok || new URL(response.url).pathname !== window.location.pathname) {
+                throw new Error("Could not prepare the answer form.");
+              }
+              readyForm.remove();
+              answerInput.disabled = false;
+              answerButton.disabled = false;
+              answerInput.focus();
+            }).catch(function () {
+              const error = document.createElement("p");
+              error.className = "notice error";
+              error.textContent = "Could not prepare the answer form. Reload to try again.";
+              answerForm.replaceChildren(error);
+            });
+          }, 700);
+        });
+      }
+
+      if (document.readyState === "complete") {
+        startMemoryPreviewTimer();
+      } else {
+        window.addEventListener("load", startMemoryPreviewTimer, { once: true });
+      }
     </script>
   {% elif current_round.status == "playing" %}
     <p>Enter the numbers in the same order, separated by spaces.</p>
@@ -26,18 +69,5 @@
       <input id="answer" name="answer" type="text" inputmode="numeric" autocomplete="off" required>
       <button class="button" type="submit">Check sequence</button>
     </form>
-  {% elif current_round.status == "scoring" %}
-    <p role="status">Correct! Saving your score…</p>
-  {% elif current_round.won %}
-    <p class="result win">You remembered the sequence!</p>
-    {% if current_round.score_saved %}
-      <p>Your score has been updated.</p>
-    {% else %}
-      <p class="notice error">You won, but your score could not be saved.</p>
-    {% endif %}
-    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
-  {% else %}
-    <p class="result loss">That sequence was not correct. Better luck next time!</p>
-    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
   {% endif %}
 {% endblock %}

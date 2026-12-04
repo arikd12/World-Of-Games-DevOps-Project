@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     redirect,
@@ -61,6 +62,8 @@ def _public_round(game, state):
     if "won" in state:
         public["won"] = state["won"]
         public["score_saved"] = state.get("score_saved", False)
+        if "score_after" in state:
+            public["score_after"] = state["score_after"]
     return public
 
 
@@ -132,10 +135,11 @@ def _finish_round(round_id, won):
         difficulty = state["difficulty"]
 
     try:
-        add_score(difficulty)
+        score_after = add_score(difficulty)
     except ScoreError as error:
         current_app.logger.error("Could not save a web game score: %s", error)
         score_saved = False
+        score_after = None
     else:
         score_saved = True
 
@@ -146,6 +150,8 @@ def _finish_round(round_id, won):
         state["status"] = "complete"
         state["won"] = True
         state["score_saved"] = score_saved
+        if score_saved:
+            state["score_after"] = score_after
         state["last_activity"] = time.monotonic()
         return _copy_round(state)
 
@@ -197,9 +203,28 @@ def select_game():
     except RuntimeError as error:
         current_app.logger.warning("Could not start %s round: %s", game, error)
         return _redirect_to_selection(
-            "This round could not start because the currency service is unavailable."
+            "Currency Roulette could not start because the USD-to-ILS "
+            "exchange-rate API is unavailable. Please try again."
         )
     return redirect(url_for(f"games.{game}"), code=303)
+
+
+@games.route("/result/<game>", methods=["GET"])
+def result(game):
+    if game not in GAME_TITLES:
+        abort(404)
+
+    _, state = _get_round(game)
+    if state is None:
+        return _redirect_to_selection("Choose a game to start a new round.")
+    if state["status"] not in ("scoring", "complete"):
+        return redirect(url_for(f"games.{game}"))
+    return render_template(
+        "games/result.html",
+        game=game,
+        title=GAME_TITLES[game],
+        current_round=_public_round(game, state),
+    )
 
 
 @games.route("/games/memory", methods=["GET", "POST"])
@@ -208,6 +233,8 @@ def memory():
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
+        if state["status"] in ("scoring", "complete"):
+            return redirect(url_for("games.result", game="memory"))
         return _render_round("memory", state)
 
     if state["status"] == "preview":
@@ -225,7 +252,7 @@ def memory():
     if request.form.get("action") == "ready":
         return redirect(url_for("games.memory"), code=303)
     if state["status"] != "playing":
-        return redirect(url_for("games.memory"), code=303)
+        return redirect(url_for("games.result", game="memory"), code=303)
 
     raw_answer = request.form.get("answer", "")
     values = raw_answer.split()
@@ -244,7 +271,7 @@ def memory():
         )
 
     _finish_round(round_id, is_list_equal(state["sequence"], answer))
-    return redirect(url_for("games.memory"), code=303)
+    return redirect(url_for("games.result", game="memory"), code=303)
 
 
 @games.route("/games/guess", methods=["GET", "POST"])
@@ -253,9 +280,11 @@ def guess():
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
+        if state["status"] in ("scoring", "complete"):
+            return redirect(url_for("games.result", game="guess"))
         return _render_round("guess", state)
     if state["status"] != "playing":
-        return redirect(url_for("games.guess"), code=303)
+        return redirect(url_for("games.result", game="guess"), code=303)
 
     try:
         answer = int(request.form.get("answer", ""))
@@ -270,7 +299,7 @@ def guess():
         )
 
     _finish_round(round_id, compare_results(answer, state["secret_number"]))
-    return redirect(url_for("games.guess"), code=303)
+    return redirect(url_for("games.result", game="guess"), code=303)
 
 
 @games.route("/games/currency", methods=["GET", "POST"])
@@ -279,9 +308,11 @@ def currency():
     if state is None:
         return _redirect_to_selection("Choose a game to start a new round.")
     if request.method == "GET":
+        if state["status"] in ("scoring", "complete"):
+            return redirect(url_for("games.result", game="currency"))
         return _render_round("currency", state)
     if state["status"] != "playing":
-        return redirect(url_for("games.currency"), code=303)
+        return redirect(url_for("games.result", game="currency"), code=303)
 
     try:
         answer = Decimal(request.form.get("answer", ""))
@@ -294,4 +325,4 @@ def currency():
 
     won = is_guess_correct(answer, state["lower"], state["upper"])
     _finish_round(round_id, won)
-    return redirect(url_for("games.currency"), code=303)
+    return redirect(url_for("games.result", game="currency"), code=303)

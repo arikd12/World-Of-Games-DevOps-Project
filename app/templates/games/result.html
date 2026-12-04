@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} result | World of Games{% endblock %}
+{% block content %}
+  <p class="eyebrow">Round result</p>
+  <h1>{{ title }}</h1>
+  {% if current_round.status == "scoring" %}
+    <p role="status">You won. Saving your score…</p>
+  {% elif current_round.won %}
+    <p class="result win">
+      {% if game == "memory" %}
+        You remembered the sequence!
+      {% elif game == "guess" %}
+        Correct guess!
+      {% else %}
+        Your estimate was within the allowed range!
+      {% endif %}
+    </p>
+    {% if current_round.score_saved %}
+      <p>Your score has been saved. The shared score is now
+        <strong id="score">{{ current_round.score_after }}</strong>.
+      </p>
+    {% else %}
+      <p class="notice error">You won, but your score could not be saved.</p>
+    {% endif %}
+  {% else %}
+    <p class="result loss">
+      {% if game == "memory" %}
+        That sequence was not correct. Better luck next time!
+      {% elif game == "guess" %}
+        That was not the right number. Better luck next time!
+      {% else %}
+        Your estimate was outside the allowed range. Better luck next time!
+      {% endif %}
+    </p>
+    <p>No score was added.</p>
+  {% endif %}
+  {% if current_round.status == "scoring" %}
+    <a class="button" href="{{ url_for('games.result', game=game) }}">Check result</a>
+  {% else %}
+    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
+  {% endif %}
+{% endblock %}

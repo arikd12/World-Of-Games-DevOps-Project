@@ -9,6 +9,8 @@ and a Selenium end-to-end browser test.
   to the games.
 - `app/MemoryGame.py`, `app/GuessGame.py`, and
   `app/CurrencyRouletteGame.py` implement the games.
+- `app/WebGames.py` handles game selection, server-side rounds, validation,
+  results, and score updates.
 - `app/Score.py` reads and updates the shared score in MySQL.
 - `app/MainScores.py` serves the introduction, game selection, three game pages,
   and the current shared score.
@@ -88,9 +90,12 @@ py -m app.MainScores
 ```
 
 Open `http://127.0.0.1:5000/` for the introduction page, then choose a game and
-difficulty. Game rounds are held on the server; only the sequence shown in the
-Memory Game preview is sent to the browser. The browser's submitted answer is
-checked against the server-side round state.
+difficulty. Each game has its own page, followed by a result page that reports
+the outcome and the persisted shared score. Memory Game shows its sequence for
+0.7 seconds, removes the preview from the page, and then presents the answer
+form. The server keeps the authoritative round state and validates every
+answer. Currency Roulette reports an exchange-rate API failure and cancels the
+round if it cannot retrieve a current rate.
 
 ## Start the Docker service
 

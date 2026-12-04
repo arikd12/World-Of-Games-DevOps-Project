@@ -13,18 +13,5 @@
       <input id="answer" name="answer" type="number" min="1" max="{{ current_round.difficulty }}" step="1" required>
       <button class="button" type="submit">Check guess</button>
     </form>
-  {% elif current_round.status == "scoring" %}
-    <p role="status">Correct! Saving your score…</p>
-  {% elif current_round.won %}
-    <p class="result win">Correct guess!</p>
-    {% if current_round.score_saved %}
-      <p>Your score has been updated.</p>
-    {% else %}
-      <p class="notice error">You won, but your score could not be saved.</p>
-    {% endif %}
-    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
-  {% else %}
-    <p class="result loss">That was not the right number. Better luck next time!</p>
-    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
   {% endif %}
 {% endblock %}

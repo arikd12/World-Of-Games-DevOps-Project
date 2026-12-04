@@ -24,7 +24,7 @@ class WebGameTests(unittest.TestCase):
         self.assertIn(b'href="/games"', response.data)
         get_score.assert_called_once_with()
 
-    @patch("app.WebGames.add_score")
+    @patch("app.WebGames.add_score", return_value=57)
     @patch("app.WebGames.generate_number", return_value=4)
     def test_guess_uses_server_secret_and_awards_score_only_once(
         self, generate_number, add_score
@@ -50,7 +50,9 @@ class WebGameTests(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertIn(b"Correct guess!", response.data)
-        self.assertIn(b"Your score has been updated.", response.data)
+        self.assertEqual(response.request.path, "/result/guess")
+        self.assertIn(b"The shared score is now", response.data)
+        self.assertIn(b">57</strong>", response.data)
         self.client.post("/games/guess", data={"answer": "4"})
 
         generate_number.assert_called_once_with(5)
@@ -152,6 +154,38 @@ class WebGameTests(unittest.TestCase):
         self.assertIn(b"Your estimate was outside the allowed range", response.data)
         add_score.assert_not_called()
         prepare_round.assert_called_once_with(2)
+
+    @patch(
+        "app.WebGames.prepare_round",
+        side_effect=RuntimeError("exchange rate request failed"),
+    )
+    def test_currency_api_failure_is_explained(self, prepare_round):
+        response = self.client.post(
+            "/games",
+            data={"game": "currency", "difficulty": "2"},
+            follow_redirects=True,
+        )
+
+        self.assertIn(b"USD-to-ILS exchange-rate API is unavailable", response.data)
+        self.assertIn(b"Please try again.", response.data)
+        prepare_round.assert_called_once_with(2)
+
+    @patch("app.WebGames.add_score")
+    @patch("app.WebGames.generate_number", return_value=1)
+    def test_guess_rejects_out_of_range_input_on_server(
+        self, generate_number, add_score
+    ):
+        self.client.post("/games", data={"game": "guess", "difficulty": "2"})
+
+        response = self.client.post(
+            "/games/guess",
+            data={"answer": "3"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Enter a number between 1 and 2", response.data)
+        add_score.assert_not_called()
+        generate_number.assert_called_once_with(2)
 
     @patch("app.WebGames.add_score", side_effect=ScoreError("database unavailable"))
     @patch("app.WebGames.generate_number", return_value=1)
