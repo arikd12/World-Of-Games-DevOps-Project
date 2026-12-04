@@ -51,6 +51,10 @@ The application user defaults to `games_app`; set `MYSQL_USER` in `.env` if you
 want a different name. The database data is stored in the `mysql-data` named
 volume and survives image rebuilds and normal container recreation. Use
 `docker compose down -v` only when you intend to delete that database data.
+The Compose application connects to the database using service hostname
+`mysql`. Compose waits for the database health check before starting the
+application, and the application retries transient MySQL connection failures
+before reporting an error.
 
 ## Start the console game
 

@@ -1,9 +1,13 @@
 import os
+import time
 
 import mysql.connector
+from mysql.connector.errors import OperationalError
 
 
 SHARED_SCORE_ID = 1
+MYSQL_CONNECTION_ATTEMPTS = 5
+MYSQL_CONNECTION_RETRY_DELAY_SECONDS = 1
 
 
 class ScoreError(Exception):
@@ -21,18 +25,25 @@ def _connect():
     except ValueError as error:
         raise ScoreError("MYSQL_PORT must be a whole number.") from error
 
-    try:
-        return mysql.connector.connect(
-            host=os.getenv("MYSQL_HOST", "127.0.0.1"),
-            port=mysql_port,
-            database=os.getenv("MYSQL_DATABASE", "games"),
-            user=mysql_user,
-            password=mysql_password,
-            autocommit=False,
-            connection_timeout=5,
-        )
-    except mysql.connector.Error as error:
-        raise ScoreError(f"Could not connect to MySQL: {error}") from error
+    for attempt in range(MYSQL_CONNECTION_ATTEMPTS):
+        try:
+            return mysql.connector.connect(
+                host=os.getenv("MYSQL_HOST", "127.0.0.1"),
+                port=mysql_port,
+                database=os.getenv("MYSQL_DATABASE", "games"),
+                user=mysql_user,
+                password=mysql_password,
+                autocommit=False,
+                connection_timeout=5,
+            )
+        except OperationalError as error:
+            if attempt == MYSQL_CONNECTION_ATTEMPTS - 1:
+                raise ScoreError(f"Could not connect to MySQL: {error}") from error
+            time.sleep(MYSQL_CONNECTION_RETRY_DELAY_SECONDS)
+        except mysql.connector.Error as error:
+            raise ScoreError(f"Could not connect to MySQL: {error}") from error
+
+    raise ScoreError("Could not connect to MySQL after retries.")
 
 
 def get_score():
