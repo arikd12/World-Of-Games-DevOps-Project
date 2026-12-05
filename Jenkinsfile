@@ -6,6 +6,14 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    parameters {
+        booleanParam(
+            name: 'FORCE_TEST_FAILURE',
+            defaultValue: false,
+            description: 'Set only to verify failure reporting, cleanup, and publish gating.'
+        )
+    }
+
     stages {
         stage('Build') {
             steps {
@@ -48,14 +56,19 @@ pipeline {
 
         stage('Test') {
             steps {
-                sh '''
-                    docker compose -f docker-compose.yml -f docker-compose.test.yml \
-                        exec -T \
-                        -e APPLICATION_URL=http://games:5000 \
-                        -e SCORE_SERVICE_URL=http://scores:5000 \
-                        -e SELENIUM_REMOTE_URL=http://selenium:4444/wd/hub \
-                        games python /service/tests/e2e.py
-                '''
+                script {
+                    def applicationUrl = params.FORCE_TEST_FAILURE ? 'http://intentional-test-failure.invalid:5000' : 'http://games:5000'
+                    withEnv(["APPLICATION_URL=${applicationUrl}"]) {
+                        sh '''
+                            docker compose -f docker-compose.yml -f docker-compose.test.yml \
+                                exec -T \
+                                -e APPLICATION_URL="$APPLICATION_URL" \
+                                -e SCORE_SERVICE_URL=http://scores:5000 \
+                                -e SELENIUM_REMOTE_URL=http://selenium:4444/wd/hub \
+                                games python /service/tests/e2e.py
+                        '''
+                    }
+                }
             }
         }
 

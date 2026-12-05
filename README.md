@@ -138,6 +138,8 @@ uniquely named test stack, and pushes images only after the Selenium tests
 pass. The build agent needs Docker Engine with Docker Compose v2 and access to
 the Jenkins workspace for Compose bind mounts. Configure a Jenkins
 username/password credential with ID `dockerhub-credentials` for Docker Hub.
+Set the optional `FORCE_TEST_FAILURE` build parameter only when verifying that
+a failed test blocks publication and still runs cleanup.
 The pipeline uses Compose service addresses (`games`, `scores`, and `selenium`)
 inside the test network rather than container-local `localhost`. In the CI
 stack, the score API is published on host port `8777` and the games interface
