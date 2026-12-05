@@ -96,17 +96,15 @@ pipeline {
             }
         }
 
-        stage('Finalize') {
-            when {
-                always()
-            }
-            steps {
-                script {
-                    if (env.COMPOSE_PROJECT_NAME) {
-                        sh 'docker compose -f docker-compose.yml -f docker-compose.test.yml down --volumes --remove-orphans'
-                    } else {
-                        echo 'No test Compose project was created.'
-                    }
+    }
+
+    post {
+        always {
+            script {
+                if (env.COMPOSE_PROJECT_NAME) {
+                    sh 'docker compose -f docker-compose.yml -f docker-compose.test.yml down --volumes --remove-orphans'
+                } else {
+                    echo 'No test Compose project was created.'
                 }
             }
         }
