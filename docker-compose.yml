@@ -65,11 +65,10 @@ services:
       MYSQL_DATABASE: games
       MYSQL_USER: ${MYSQL_USER:-games_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-    volumes:
-      - ./db/seed-score.sql:/seed-score.sql:ro
+      SCORE_INITIAL_VALUE: ${SCORE_INITIAL_VALUE:-0}
     entrypoint: ["/bin/sh", "-ec"]
     command:
-      - 'mysql --protocol=TCP --host="$$MYSQL_HOST" --port="$$MYSQL_PORT" --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" < /seed-score.sql'
+      - 'mysql --protocol=TCP --host="$$MYSQL_HOST" --port="$$MYSQL_PORT" --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" --execute="INSERT IGNORE INTO users_scores (id, score) VALUES (1, $$SCORE_INITIAL_VALUE)"'
     networks:
       - games-network
   mysql:

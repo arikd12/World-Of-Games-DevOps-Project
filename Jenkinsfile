@@ -33,12 +33,15 @@ pipeline {
                     env.MYSQL_ROOT_PASSWORD = testDatabasePassword
                     env.MYSQL_PASSWORD = testDatabasePassword
                     env.DOCKERHUB_NAMESPACE = 'arikd12'
+                    env.GAMES_TEST_IMAGE = "wog-${jobSlug}-games-test:${env.IMAGE_TAG}"
+                    env.SCORES_TEST_IMAGE = "wog-${jobSlug}-scores-test:${env.IMAGE_TAG}"
                 }
 
                 script {
                     env.GAMES_IMAGE = "docker.io/${env.DOCKERHUB_NAMESPACE}/world-of-games-games:${env.IMAGE_TAG}"
                     env.SCORES_IMAGE = "docker.io/${env.DOCKERHUB_NAMESPACE}/world-of-games-scores:${env.IMAGE_TAG}"
                 }
+                sh 'docker compose -f docker-compose.yml build games scores'
                 sh 'docker compose -f docker-compose.yml -f docker-compose.test.yml build games scores'
             }
         }
@@ -57,7 +60,9 @@ pipeline {
         stage('Test') {
             steps {
                 script {
-                    def applicationUrl = params.FORCE_TEST_FAILURE ? 'http://intentional-test-failure.invalid:5000' : 'http://games:5000'
+                    def applicationUrl = params.FORCE_TEST_FAILURE
+                        ? 'http://intentional-test-failure.invalid:5000'
+                        : 'http://games:5000'
                     withEnv(["APPLICATION_URL=${applicationUrl}"]) {
                         sh '''
                             docker compose -f docker-compose.yml -f docker-compose.test.yml \
@@ -102,6 +107,15 @@ pipeline {
         always {
             script {
                 if (env.COMPOSE_PROJECT_NAME) {
+                    if (currentBuild.currentResult != 'SUCCESS') {
+                        def logStatus = sh(
+                            returnStatus: true,
+                            script: 'docker compose -f docker-compose.yml -f docker-compose.test.yml logs --no-color'
+                        )
+                        if (logStatus != 0) {
+                            echo "Could not collect test environment logs (exit code ${logStatus})."
+                        }
+                    }
                     sh 'docker compose -f docker-compose.yml -f docker-compose.test.yml down --volumes --remove-orphans'
                 } else {
                     echo 'No test Compose project was created.'

@@ -135,8 +135,9 @@ startup command is recorded in `docker-run-command.txt`.
 
 `Jenkinsfile` builds both images with a build-number/commit tag, starts a
 uniquely named test stack, and pushes images only after the Selenium tests
-pass. The build agent needs Docker Engine with Docker Compose v2 and access to
-the Jenkins workspace for Compose bind mounts. Configure a Jenkins
+pass. The build agent needs Docker Engine with Docker Compose v2. Test fixtures
+are copied into separate test-only images, so the daemon does not need bind
+mount access to the Jenkins workspace. Configure a Jenkins
 username/password credential with ID `dockerhub-credentials` for Docker Hub.
 Set the optional `FORCE_TEST_FAILURE` build parameter only when verifying that
 a failed test blocks publication and still runs cleanup.
@@ -149,8 +150,8 @@ on `8778`; cleanup removes only that build's test volume and containers.
 
 The test Compose override uses a fresh, uniquely named project and MySQL
 volume, then seeds the score row to `100`. Test-only game and score server
-wrappers expose markers that the Selenium test checks before playing. The game
-wrapper supplies deterministic random values and a fixed exchange rate; the
+images expose markers that the Selenium test checks before playing. The game
+image supplies deterministic random values and a fixed exchange rate; the
 normal game image and Compose configuration continue to use normal randomness
 and the live exchange-rate API. The browser test checks game/difficulty
 selection, all three game pages, wins, a loss, invalid input, score updates,
@@ -166,10 +167,20 @@ $testProject = "world-of-games-test-$PID-$([guid]::NewGuid().ToString('N'))"
 $composeArgs = @("-p", $testProject, "-f", "docker-compose.yml", "-f", "docker-compose.test.yml")
 $testExitCode = 0
 try {
-  docker compose @composeArgs up --build -d
-  if ($LASTEXITCODE -ne 0) {
-    $testExitCode = $LASTEXITCODE
-  } else {
+  docker compose -f docker-compose.yml build games scores
+  if ($LASTEXITCODE -ne 0) { $testExitCode = $LASTEXITCODE }
+
+  if ($testExitCode -eq 0) {
+    docker compose @composeArgs build games scores
+    if ($LASTEXITCODE -ne 0) { $testExitCode = $LASTEXITCODE }
+  }
+
+  if ($testExitCode -eq 0) {
+    docker compose @composeArgs up --detach --no-build --wait --wait-timeout 180 games scores selenium
+    if ($LASTEXITCODE -ne 0) { $testExitCode = $LASTEXITCODE }
+  }
+
+  if ($testExitCode -eq 0) {
     py tests\e2e.py
     $testExitCode = $LASTEXITCODE
   }

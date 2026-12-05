@@ -1,0 +1,4 @@
+ARG BASE_IMAGE=docker.io/arikd12/world-of-games-scores:latest
+FROM ${BASE_IMAGE}
+
+COPY tests/score_test_server.py /service/score_test_server.py
