@@ -131,6 +131,18 @@ the games image is tagged `docker.io/arikd12/world-of-games-games:latest` for
 publishing to Docker Hub. Use Docker Compose to run the services together; the
 startup command is recorded in `docker-run-command.txt`.
 
+## Jenkins pipeline
+
+`Jenkinsfile` builds both images with a build-number/commit tag, starts a
+uniquely named test stack, and pushes images only after the Selenium tests
+pass. The build agent needs Docker Engine with Docker Compose v2 and access to
+the Jenkins workspace for Compose bind mounts. Configure a Jenkins
+username/password credential with ID `dockerhub-credentials` for Docker Hub.
+The pipeline uses Compose service addresses (`games`, `scores`, and `selenium`)
+inside the test network rather than container-local `localhost`. In the CI
+stack, the score API is published on host port `8777` and the games interface
+on `8778`; cleanup removes only that build's test volume and containers.
+
 ## Run the isolated browser test
 
 The test Compose override uses a fresh, uniquely named project and MySQL

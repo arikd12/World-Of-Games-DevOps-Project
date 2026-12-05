@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import time
 import unittest
 from urllib.parse import urlsplit
 from urllib.request import urlopen
@@ -17,6 +18,7 @@ SCORE_SERVICE_URL = os.getenv("SCORE_SERVICE_URL", "http://127.0.0.1:5001").rstr
 SCORE_API_URL = f"{SCORE_SERVICE_URL}/api/score"
 ELEMENT_WAIT_SECONDS = 10
 INITIAL_SCORE = 100
+SELENIUM_REMOTE_URL = os.getenv("SELENIUM_REMOTE_URL")
 
 
 def _read_json(url):
@@ -24,18 +26,46 @@ def _read_json(url):
         return json.loads(response.read().decode("utf-8"))
 
 
-def _assert_loopback_url(test_case, url):
+def _assert_test_service_url(test_case, url):
     hostname = urlsplit(url).hostname
     test_case.assertIn(
         hostname,
-        ("127.0.0.1", "localhost", "::1"),
-        f"Refusing to run browser game tests against non-local host {hostname!r}.",
+        ("127.0.0.1", "localhost", "::1", "games", "scores"),
+        f"Refusing to run browser game tests against untrusted host {hostname!r}.",
+    )
+
+
+def _create_browser():
+    if not SELENIUM_REMOTE_URL:
+        return webdriver.Chrome()
+
+    status_url = SELENIUM_REMOTE_URL.split("/wd/hub", 1)[0].rstrip("/") + "/status"
+    deadline = time.monotonic() + 120
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            status = _read_json(status_url)
+        except OSError as error:
+            last_error = error
+        else:
+            if status.get("value", {}).get("ready") is True:
+                break
+        time.sleep(1)
+    else:
+        raise RuntimeError(
+            "Selenium browser service did not become ready."
+        ) from last_error
+
+    options = webdriver.ChromeOptions()
+    return webdriver.Remote(
+        command_executor=SELENIUM_REMOTE_URL,
+        options=options,
     )
 
 
 class SeleniumGameFlowTests(unittest.TestCase):
     def setUp(self):
-        self.browser = webdriver.Chrome()
+        self.browser = _create_browser()
         self.wait = WebDriverWait(self.browser, ELEMENT_WAIT_SECONDS)
         self.application_url = APPLICATION_URL
 
@@ -92,8 +122,8 @@ class SeleniumGameFlowTests(unittest.TestCase):
         self.wait.until(EC.visibility_of_element_located((By.TAG_NAME, "h1")))
 
     def test_isolated_game_scenarios(self):
-        _assert_loopback_url(self, self.application_url)
-        _assert_loopback_url(self, SCORE_SERVICE_URL)
+        _assert_test_service_url(self, self.application_url)
+        _assert_test_service_url(self, SCORE_SERVICE_URL)
         self.assertEqual(
             _read_json(f"{self.application_url}/__test__/ready").get("environment"),
             "isolated-game-test",

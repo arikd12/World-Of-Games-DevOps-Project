@@ -1,6 +1,6 @@
 services:
   games:
-    image: docker.io/arikd12/world-of-games-games:latest
+    image: ${GAMES_IMAGE:-docker.io/arikd12/world-of-games-games:latest}
     build:
       context: .
       dockerfile: Dockerfile.games
@@ -10,11 +10,11 @@ services:
     environment:
       SCORE_SERVICE_URL: http://scores:5000
     ports:
-      - "8777:5000"
+      - "${GAMES_HOST_PORT:-8777}:5000"
     networks:
       - games-network
   scores:
-    image: docker.io/arikd12/world-of-games-scores:latest
+    image: ${SCORES_IMAGE:-docker.io/arikd12/world-of-games-scores:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -28,7 +28,7 @@ services:
       MYSQL_USER: ${MYSQL_USER:-games_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
-      - "127.0.0.1:5001:5000"
+      - "127.0.0.1:${SCORES_HOST_PORT:-5001}:5000"
     networks:
       - games-network
     healthcheck:
@@ -38,7 +38,7 @@ services:
       retries: 12
       start_period: 10s
   migrate:
-    image: docker.io/arikd12/world-of-games-scores:latest
+    image: ${SCORES_IMAGE:-docker.io/arikd12/world-of-games-scores:latest}
     build:
       context: .
       dockerfile: Dockerfile

@@ -2,6 +2,7 @@ services:
   games:
     command: ["python", "/service/game_test_server.py"]
     volumes:
+      - ./tests:/service/tests:ro
       - ./tests/game_test_server.py:/service/game_test_server.py:ro
   scores:
     command: ["python", "/service/score_test_server.py"]
@@ -13,6 +14,11 @@ services:
   initialize-score:
     volumes:
       - ./tests/mysql-seed.sql:/seed-score.sql:ro
+  selenium:
+    image: selenium/standalone-chrome:4.27.0-20241204
+    shm_size: 2gb
+    networks:
+      - games-network
 
 volumes:
   mysql-test-data:
