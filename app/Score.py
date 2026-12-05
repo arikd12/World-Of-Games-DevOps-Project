@@ -4,14 +4,12 @@ import time
 import mysql.connector
 from mysql.connector.errors import OperationalError
 
+from .ScoreErrors import ScoreError
+
 
 SHARED_SCORE_ID = 1
 MYSQL_CONNECTION_ATTEMPTS = 5
 MYSQL_CONNECTION_RETRY_DELAY_SECONDS = 1
-
-
-class ScoreError(Exception):
-    """Raised when the saved score cannot be read or updated."""
 
 
 def _connect():

@@ -2,15 +2,15 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-from app import MainScores
+from app import MainGames
 from app import WebGames
 from app.Score import ScoreError
 
 
 class WebGameTests(unittest.TestCase):
     def setUp(self):
-        MainScores.app.config.update(TESTING=True)
-        self.client = MainScores.app.test_client()
+        MainGames.app.config.update(TESTING=True)
+        self.client = MainGames.app.test_client()
         with WebGames.ROUND_LOCK:
             WebGames.ROUND_STORE.clear()
 
@@ -19,7 +19,7 @@ class WebGameTests(unittest.TestCase):
             round_id = browser_session["round_ids"][game]
         return f"/games/{game}/{round_id}"
 
-    @patch("app.MainScores.get_score", return_value=42)
+    @patch("app.MainGames.get_score", return_value=42)
     def test_introduction_displays_score_and_links_to_game_selection(self, get_score):
         response = self.client.get("/")
 

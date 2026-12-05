@@ -12,15 +12,16 @@ and a Selenium end-to-end browser test.
 - `app/WebGames.py` handles game selection, server-side rounds, validation,
   results, and score updates.
 - `app/Score.py` reads and updates the shared score in MySQL.
-- `app/MainScores.py` serves the introduction, game selection, three game pages,
-  and the current shared score.
+- `app/MainGames.py` serves the introduction, game selection, and three game
+  pages. It reads and updates the shared score through the score service API.
+- `app/MainScores.py` exposes the internal score API backed by MySQL.
 - `tests/e2e.py` opens the score page in Chrome and validates the displayed
   score.
 
 ## Dependencies
 
 - Python 3.8 or later.
-- Flask (`Flask>=2.3`) for the score service.
+- Flask (`Flask>=2.3`) for the game and score services.
 - Alembic (`alembic>=1.13`) and SQLAlchemy (`SQLAlchemy>=2.0,<3`) for schema
   migrations.
 - MySQL Connector/Python (`mysql-connector-python>=8.4`) for score persistence.
@@ -37,9 +38,12 @@ The games otherwise use Python's standard library.
 
 ## Configuration and score storage
 
-MySQL is the only source of truth for scores. Docker Compose starts MySQL 8.4
-with schema `games` and table `users_scores`. The table's `id` primary key
-identifies the shared total row (`id = 1`); `score` stores its non-negative
+MySQL is the only source of truth for scores. Docker Compose starts separate
+games and score services alongside MySQL 8.4. The games image serves the web
+interface; the score service alone connects to MySQL and exposes an internal
+HTTP API on the Compose network. MySQL stores the score in schema `games` and
+table `users_scores`. The table's `id` primary key identifies the shared total
+row (`id = 1`); `score` stores its non-negative
 total. Wins use an atomic increment in a transaction so concurrent updates are
 not lost. MySQL's `MYSQL_DATABASE` setting creates the empty `games` schema;
 no manual database or table setup is required.
@@ -63,10 +67,10 @@ The application user defaults to `games_app`; set `MYSQL_USER` in `.env` if you
 want a different name. The database data is stored in the `mysql-data` named
 volume and survives image rebuilds and normal container recreation. Use
 `docker compose down -v` only when you intend to delete that database data.
-The Compose application connects to the database using service hostname
-`mysql`. Compose waits for the database health check before starting the
-application, and the application retries transient MySQL connection failures
-before reporting an error.
+The score service connects to the database using service hostname `mysql`.
+Compose waits for the database health check before migrating and initializing
+the score, then waits for the score API health check before starting the games
+service. The games service contacts the score API at `http://scores:5000`.
 
 ## Start the console game
 
@@ -83,13 +87,18 @@ $env:MYSQL_PASSWORD = "<the MYSQL_PASSWORD value from .env>"
 py -m app.MainGame
 ```
 
-The web interface can also be run directly on the host with the same environment:
+The games web interface can also be run directly on the host while Compose is
+running its score service:
 
 ```powershell
-py -m app.MainScores
+docker compose up --build -d scores
+$env:SCORE_SERVICE_URL = "http://127.0.0.1:5001"
+py -m app.MainGames
 ```
 
-Open `http://127.0.0.1:5000/` for the introduction page, then choose a game and
+The score API is exposed only on host loopback port `5001` for local
+development; service-to-service traffic uses the Compose network. Open
+`http://127.0.0.1:5000/` for the introduction page, then choose a game and
 difficulty. Each game has its own page, followed by a result page that reports
 the outcome and the persisted shared score. Memory Game shows its sequence for
 0.7 seconds, removes the preview from the page, and then presents the answer
@@ -109,16 +118,18 @@ docker compose up --build -d
 
 Open `http://localhost:8777/` for the introduction page. Use the game-selection
 page to choose one of the three games and a difficulty. Compose waits for MySQL
-readiness, completes the migration and score initialization, and only then
-starts the web service. Stop the containers while preserving the database with:
+readiness, completes the migration and score initialization, and then starts
+the games service after the score API is healthy. Stop the containers while
+preserving the database with:
 
 ```powershell
 docker compose down
 ```
 
-The image is tagged `docker.io/arikd12/world-of-games-scores:latest` for
-publishing to Docker Hub. Use Docker Compose to run it with its required MySQL
-service; the startup command is recorded in `docker-run-command.txt`.
+The score image is tagged `docker.io/arikd12/world-of-games-scores:latest` and
+the games image is tagged `docker.io/arikd12/world-of-games-games:latest` for
+publishing to Docker Hub. Use Docker Compose to run the services together; the
+startup command is recorded in `docker-run-command.txt`.
 
 ## Run the isolated browser test
 
