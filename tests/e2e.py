@@ -1,54 +1,199 @@
+import json
+import os
 import sys
+import unittest
+from urllib.parse import urlsplit
+from urllib.request import urlopen
 
 from selenium import webdriver
-from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.select import Select
 from selenium.webdriver.support.ui import WebDriverWait
 
 
-APPLICATION_URL = "http://127.0.0.1:8777/"
-SCORE_ELEMENT_ID = "score"
+APPLICATION_URL = os.getenv("APPLICATION_URL", "http://127.0.0.1:8777").rstrip("/")
+SCORE_SERVICE_URL = os.getenv("SCORE_SERVICE_URL", "http://127.0.0.1:5001").rstrip("/")
+SCORE_API_URL = f"{SCORE_SERVICE_URL}/api/score"
 ELEMENT_WAIT_SECONDS = 10
+INITIAL_SCORE = 100
 
 
-def test_scores_service(application_url):
-    browser = None
-    test_passed = False
+def _read_json(url):
+    with urlopen(url, timeout=5) as response:
+        return json.loads(response.read().decode("utf-8"))
 
-    try:
-        browser = webdriver.Chrome()
-        browser.get(application_url)
-        score_element = WebDriverWait(browser, ELEMENT_WAIT_SECONDS).until(
-            EC.visibility_of_element_located((By.ID, SCORE_ELEMENT_ID))
-        )
-        score_text = score_element.text.strip()
 
-        if score_text.isascii() and score_text.isdecimal():
-            score = int(score_text)
-            test_passed = 1 <= score <= 1000
+def _assert_loopback_url(test_case, url):
+    hostname = urlsplit(url).hostname
+    test_case.assertIn(
+        hostname,
+        ("127.0.0.1", "localhost", "::1"),
+        f"Refusing to run browser game tests against non-local host {hostname!r}.",
+    )
 
-        if not test_passed:
-            print(
-                f"Invalid score value: {score_text!r}; expected a whole number "
-                "from 1 to 1000.",
-                file=sys.stderr,
+
+class SeleniumGameFlowTests(unittest.TestCase):
+    def setUp(self):
+        self.browser = webdriver.Chrome()
+        self.wait = WebDriverWait(self.browser, ELEMENT_WAIT_SECONDS)
+        self.application_url = APPLICATION_URL
+
+    def tearDown(self):
+        if hasattr(self, "browser"):
+            self.browser.quit()
+
+    def _stored_score(self):
+        score = _read_json(SCORE_API_URL).get("score")
+        self.assertIs(type(score), int, "Score API did not return an integer score.")
+        return score
+
+    def _assert_home_score(self, expected):
+        self.browser.get(f"{self.application_url}/")
+        displayed_score = self.wait.until(
+            EC.visibility_of_element_located((By.ID, "score"))
+        ).text.strip()
+        self.assertTrue(displayed_score.isdecimal(), displayed_score)
+        self.assertEqual(int(displayed_score), expected)
+        self.assertEqual(self._stored_score(), expected)
+
+    def _assert_result_score(self, expected):
+        displayed_score = self.wait.until(
+            EC.visibility_of_element_located((By.ID, "score"))
+        ).text.strip()
+        self.assertEqual(displayed_score, str(expected))
+        self.assertEqual(self._stored_score(), expected)
+
+    def _start_game(self, game, difficulty, title):
+        self.browser.find_element(
+            By.CSS_SELECTOR, 'nav a[href="/games"]'
+        ).click()
+        self.wait.until(
+            lambda browser: urlsplit(browser.current_url).path.rstrip("/").endswith(
+                "/games"
             )
-    except WebDriverException as error:
-        print(f"Score service browser test failed: {error}", file=sys.stderr)
-    finally:
-        if browser is not None:
-            try:
-                browser.quit()
-            except WebDriverException as error:
-                print(f"Could not close the browser: {error}", file=sys.stderr)
-                test_passed = False
+        )
+        self.browser.find_element(
+            By.CSS_SELECTOR, f'input[name="game"][value="{game}"]'
+        ).click()
+        Select(self.browser.find_element(By.ID, "difficulty")).select_by_value(
+            str(difficulty)
+        )
+        self.browser.find_element(
+            By.CSS_SELECTOR, 'form button[type="submit"]'
+        ).click()
+        self.wait.until(EC.url_contains(f"/games/{game}/"))
+        self.wait.until(
+            EC.text_to_be_present_in_element((By.TAG_NAME, "h1"), title)
+        )
 
-    return test_passed
+    def _wait_for_result(self):
+        self.wait.until(EC.url_contains("/result/"))
+        self.wait.until(EC.visibility_of_element_located((By.TAG_NAME, "h1")))
+
+    def test_isolated_game_scenarios(self):
+        _assert_loopback_url(self, self.application_url)
+        _assert_loopback_url(self, SCORE_SERVICE_URL)
+        self.assertEqual(
+            _read_json(f"{self.application_url}/__test__/ready").get("environment"),
+            "isolated-game-test",
+        )
+        self.assertEqual(
+            _read_json(f"{SCORE_SERVICE_URL}/__test__/ready").get("environment"),
+            "isolated-score-test",
+        )
+        self.assertEqual(
+            self._stored_score(),
+            INITIAL_SCORE,
+            "The isolated test database must start with the seeded score of 100.",
+        )
+
+        self._assert_home_score(INITIAL_SCORE)
+
+        memory_difficulty = 2
+        self._start_game("memory", memory_difficulty, "Memory Game")
+        self.wait.until(
+            lambda browser: browser.find_element(By.ID, "answer").is_enabled()
+        )
+        self.browser.find_element(By.ID, "answer").send_keys("7 11")
+        self.browser.find_element(
+            By.CSS_SELECTOR, "#answer-form button[type='submit']"
+        ).click()
+        self._wait_for_result()
+        memory_score = INITIAL_SCORE + memory_difficulty * 3 + 5
+        self.assertIn("You remembered the sequence!", self.browser.page_source)
+        self._assert_result_score(memory_score)
+
+        result_url = self.browser.current_url
+        self.browser.refresh()
+        self._wait_for_result()
+        self.assertEqual(self.browser.current_url, result_url)
+        self._assert_result_score(memory_score)
+        self._assert_home_score(memory_score)
+
+        guess_difficulty = 5
+        self._start_game("guess", guess_difficulty, "Guess Game")
+        answer = self.browser.find_element(By.ID, "answer")
+        answer.clear()
+        answer.send_keys("0")
+        self.browser.execute_script(
+            "arguments[0].form.submit();",
+            answer,
+        )
+        invalid_message = self.wait.until(
+            EC.visibility_of_element_located((By.CSS_SELECTOR, '[role="alert"]'))
+        ).text
+        self.assertIn("Enter a number between 1 and 5.", invalid_message)
+        self.assertEqual(self._stored_score(), memory_score)
+
+        answer = self.browser.find_element(By.ID, "answer")
+        answer.clear()
+        answer.send_keys("4")
+        self.browser.find_element(
+            By.CSS_SELECTOR, 'form button[type="submit"]'
+        ).click()
+        self._wait_for_result()
+        self.assertIn("That was not the right number", self.browser.page_source)
+        self.assertIn("No score was added.", self.browser.page_source)
+        self.assertEqual(self._stored_score(), memory_score)
+
+        self._start_game("guess", guess_difficulty, "Guess Game")
+        self.browser.find_element(By.ID, "answer").send_keys("3")
+        self.browser.find_element(
+            By.CSS_SELECTOR, 'form button[type="submit"]'
+        ).click()
+        self._wait_for_result()
+        guess_score = memory_score + guess_difficulty * 3 + 5
+        self.assertIn("Correct guess!", self.browser.page_source)
+        self._assert_result_score(guess_score)
+
+        result_url = self.browser.current_url
+        self.browser.refresh()
+        self._wait_for_result()
+        self.assertEqual(self.browser.current_url, result_url)
+        self._assert_result_score(guess_score)
+
+        currency_difficulty = 4
+        self._start_game("currency", currency_difficulty, "Currency Roulette")
+        self.assertIn("How much is $10 in ILS?", self.browser.page_source)
+        self.browser.find_element(By.ID, "answer").send_keys("20.00")
+        self.browser.find_element(
+            By.CSS_SELECTOR, 'form button[type="submit"]'
+        ).click()
+        self._wait_for_result()
+        final_score = guess_score + currency_difficulty * 3 + 5
+        self.assertIn(
+            "Your estimate was within the allowed range!",
+            self.browser.page_source,
+        )
+        self._assert_result_score(final_score)
+        self._assert_home_score(final_score)
 
 
 def main_function():
-    sys.exit(0 if test_scores_service(APPLICATION_URL) else -1)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(SeleniumGameFlowTests)
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    sys.exit(0 if result.wasSuccessful() else 1)
 
 
 if __name__ == "__main__":

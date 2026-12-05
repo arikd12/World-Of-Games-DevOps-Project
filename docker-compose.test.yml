@@ -1,4 +1,12 @@
 services:
+  games:
+    command: ["python", "/service/game_test_server.py"]
+    volumes:
+      - ./tests/game_test_server.py:/service/game_test_server.py:ro
+  scores:
+    command: ["python", "/service/score_test_server.py"]
+    volumes:
+      - ./tests/score_test_server.py:/service/score_test_server.py:ro
   mysql:
     volumes:
       - mysql-test-data:/var/lib/mysql

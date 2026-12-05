@@ -15,8 +15,8 @@ and a Selenium end-to-end browser test.
 - `app/MainGames.py` serves the introduction, game selection, and three game
   pages. It reads and updates the shared score through the score service API.
 - `app/MainScores.py` exposes the internal score API backed by MySQL.
-- `tests/e2e.py` opens the score page in Chrome and validates the displayed
-  score.
+- `tests/e2e.py` uses Selenium to exercise game selection, game outcomes, and
+  score persistence in an isolated test stack.
 
 ## Dependencies
 
@@ -133,23 +133,41 @@ startup command is recorded in `docker-run-command.txt`.
 
 ## Run the isolated browser test
 
-The test Compose override uses a separate MySQL volume and seeds its shared
-score row to `100` using `tests/mysql-seed.sql` after migrations. The test
-accepts scores from 1 through 1000; this is only the browser test's acceptance
-condition and is not a maximum score for the application.
+The test Compose override uses a fresh, uniquely named project and MySQL
+volume, then seeds the score row to `100`. Test-only game and score server
+wrappers expose markers that the Selenium test checks before playing. The game
+wrapper supplies deterministic random values and a fixed exchange rate; the
+normal game image and Compose configuration continue to use normal randomness
+and the live exchange-rate API. The browser test checks game/difficulty
+selection, all three game pages, wins, a loss, invalid input, score updates,
+result refresh idempotence, and that the browser score matches the score
+service's value from MySQL.
 
 With Chrome installed, run these commands from the project root in
 PowerShell:
 
 ```powershell
 py -m pip install -r requirements.txt
-docker compose -p world-of-games-test -f docker-compose.yml -f docker-compose.test.yml up --build -d
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-py tests\e2e.py
-$e2eExitCode = $LASTEXITCODE
-docker compose -p world-of-games-test -f docker-compose.yml -f docker-compose.test.yml down -v
-if ($e2eExitCode -ne 0) { exit $e2eExitCode }
+$testProject = "world-of-games-test-$PID-$([guid]::NewGuid().ToString('N'))"
+$composeArgs = @("-p", $testProject, "-f", "docker-compose.yml", "-f", "docker-compose.test.yml")
+$testExitCode = 0
+try {
+  docker compose @composeArgs up --build -d
+  if ($LASTEXITCODE -ne 0) {
+    $testExitCode = $LASTEXITCODE
+  } else {
+    py tests\e2e.py
+    $testExitCode = $LASTEXITCODE
+  }
+} finally {
+  docker compose @composeArgs down -v
+  if ($testExitCode -eq 0 -and $LASTEXITCODE -ne 0) {
+    $testExitCode = $LASTEXITCODE
+  }
+}
+if ($testExitCode -ne 0) { exit $testExitCode }
 ```
 
-The test waits for the visible `score` element. It exits with status `0` on
-success and a nonzero status on failure.
+This only removes the unique test project and its volume; it does not touch
+the normal Compose database. The test requires Chrome/ChromeDriver and exits
+with status `0` on success or nonzero on failure.
