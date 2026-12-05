@@ -18,7 +18,8 @@ from flask import (
 from .CurrencyRouletteGame import is_guess_correct, prepare_round
 from .GuessGame import compare_results, generate_number
 from .MemoryGame import generate_sequence, is_list_equal
-from .Score import ScoreError, add_score
+from .ScoreClient import add_score
+from .ScoreErrors import ScoreError
 
 
 games = Blueprint("games", __name__)

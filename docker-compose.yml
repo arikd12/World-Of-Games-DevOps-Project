@@ -1,6 +1,20 @@
 services:
+  games:
+    image: ${GAMES_IMAGE:-docker.io/arikd12/world-of-games-games:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile.games
+    depends_on:
+      scores:
+        condition: service_healthy
+    environment:
+      SCORE_SERVICE_URL: http://scores:5000
+    ports:
+      - "${GAMES_HOST_PORT:-8777}:5000"
+    networks:
+      - games-network
   scores:
-    image: docker.io/arikd12/world-of-games-scores:latest
+    image: ${SCORES_IMAGE:-docker.io/arikd12/world-of-games-scores:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -14,9 +28,17 @@ services:
       MYSQL_USER: ${MYSQL_USER:-games_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     ports:
-      - "8777:5000"
+      - "127.0.0.1:${SCORES_HOST_PORT:-5001}:5000"
+    networks:
+      - games-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
   migrate:
-    image: docker.io/arikd12/world-of-games-scores:latest
+    image: ${SCORES_IMAGE:-docker.io/arikd12/world-of-games-scores:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -30,6 +52,8 @@ services:
       MYSQL_DATABASE: games
       MYSQL_USER: ${MYSQL_USER:-games_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    networks:
+      - games-network
   initialize-score:
     image: mysql:8.4
     depends_on:
@@ -41,11 +65,12 @@ services:
       MYSQL_DATABASE: games
       MYSQL_USER: ${MYSQL_USER:-games_app}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
-    volumes:
-      - ./db/seed-score.sql:/seed-score.sql:ro
+      SCORE_INITIAL_VALUE: ${SCORE_INITIAL_VALUE:-0}
     entrypoint: ["/bin/sh", "-ec"]
     command:
-      - 'mysql --protocol=TCP --host="$$MYSQL_HOST" --port="$$MYSQL_PORT" --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" < /seed-score.sql'
+      - 'mysql --protocol=TCP --host="$$MYSQL_HOST" --port="$$MYSQL_PORT" --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" --execute="INSERT IGNORE INTO users_scores (id, score) VALUES (1, $$SCORE_INITIAL_VALUE)"'
+    networks:
+      - games-network
   mysql:
     image: mysql:8.4
     environment:
@@ -57,6 +82,8 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+    networks:
+      - games-network
     healthcheck:
       test:
         - CMD-SHELL
@@ -68,3 +95,6 @@ services:
 
 volumes:
   mysql-data:
+
+networks:
+  games-network:

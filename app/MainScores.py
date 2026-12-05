@@ -1,34 +1,37 @@
-import os
-import secrets
+from flask import Flask, jsonify, request
 
-from flask import Flask, render_template
-
-from .Score import ScoreError, get_score
-from .WebGames import games
+from .Score import ScoreError, add_score, get_score
 
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
-app.register_blueprint(games)
 
 
-@app.route("/", methods=["GET"])
-def index():
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify(status="ok")
+
+
+@app.route("/api/score", methods=["GET", "POST"])
+def score():
+    if request.method == "GET":
+        try:
+            current_score = get_score()
+        except ScoreError as error:
+            app.logger.error("Could not load the score: %s", error)
+            return jsonify(error="Score could not be loaded."), 503
+        return jsonify(score=current_score)
+
+    payload = request.get_json(silent=True)
+    difficulty = payload.get("difficulty") if isinstance(payload, dict) else None
+    if type(difficulty) is not int or not 1 <= difficulty <= 5:
+        return jsonify(error="Difficulty must be a whole number from 1 to 5."), 400
+
     try:
-        score = get_score()
+        current_score = add_score(difficulty)
     except ScoreError as error:
-        app.logger.error("Could not load the score: %s", error)
-        return render_template(
-            "index.html",
-            score=None,
-            score_error="Score could not be loaded.",
-        ), 500
-
-    return render_template(
-        "index.html",
-        score=score,
-        score_error=None,
-    )
+        app.logger.error("Could not save the score: %s", error)
+        return jsonify(error="Score could not be saved."), 503
+    return jsonify(score=current_score)
 
 
 def score_server():
