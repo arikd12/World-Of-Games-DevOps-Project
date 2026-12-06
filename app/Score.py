@@ -76,6 +76,7 @@ def check_score_service_ready():
     try:
         cursor = connection.cursor()
         cursor.execute("SELECT round_id FROM game_rounds LIMIT 0")
+        cursor.fetchall()
     except mysql.connector.Error as error:
         raise ScoreError("The game-round database is not ready.") from error
     finally:

@@ -4,7 +4,13 @@ from unittest.mock import Mock, patch
 import mysql.connector
 from mysql.connector.errors import OperationalError
 
-from app.Score import ScoreError, _connect, add_score, finish_game_round
+from app.Score import (
+    ScoreError,
+    _connect,
+    add_score,
+    check_score_service_ready,
+    finish_game_round,
+)
 
 
 class AddScoreTests(unittest.TestCase):
@@ -142,6 +148,25 @@ class DatabaseConnectionTests(unittest.TestCase):
 
         self.assertEqual(connect.call_count, 5)
         self.assertEqual(sleep.call_count, 4)
+
+
+class ReadinessTests(unittest.TestCase):
+    @patch("app.Score.get_score")
+    @patch("app.Score._connect")
+    def test_readiness_consumes_game_round_probe_result(self, connect, get_score):
+        connection = Mock()
+        cursor = Mock()
+        connection.cursor.return_value = cursor
+        connect.return_value = connection
+
+        check_score_service_ready()
+
+        cursor.execute.assert_called_once_with(
+            "SELECT round_id FROM game_rounds LIMIT 0"
+        )
+        cursor.fetchall.assert_called_once_with()
+        cursor.close.assert_called_once_with()
+        connection.close.assert_called_once_with()
 
 
 if __name__ == "__main__":
