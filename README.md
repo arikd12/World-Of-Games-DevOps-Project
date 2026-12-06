@@ -1,235 +1,101 @@
 # World of Games
 
-A Python game collection with a command-line interface, a Flask web interface,
-and a Selenium end-to-end browser test.
+A Python games and scoring system with a Flask web interface, a MySQL-backed
+score API, and browser-based end-to-end tests.
 
-## Components
+## System components
 
-- `app/MainGame.py` and `app/Live.py` start the console game flow and dispatch
-  to the games.
-- `app/MemoryGame.py`, `app/GuessGame.py`, and
-  `app/CurrencyRouletteGame.py` implement the games.
-- `app/WebGames.py` handles game selection, server-side rounds, validation,
-  results, and score updates.
-- `app/Score.py` reads and updates the shared score in MySQL.
-- `app/MainGames.py` serves the introduction, game selection, and three game
-  pages. It reads and updates the shared score through the score service API.
-- `app/MainScores.py` exposes the internal score API backed by MySQL.
-- `tests/e2e.py` uses Selenium to exercise game selection, game outcomes, and
-  score persistence in an isolated test stack.
+| Component | Responsibility |
+| --- | --- |
+| Games service (`app/MainGames.py`, `app/WebGames.py`) | Serves the game UI, validates answers, and calls the score service. Game answers stay server-side; the browser session contains only opaque round IDs. |
+| Score service (`app/MainScores.py`, `app/Score.py`) | Reads and updates the shared score in MySQL and stores active rounds. It exposes `/api/score` and internal round-state endpoints. |
+| MySQL 8.4 | Source of truth for the shared score and active game rounds. The database is `games`; score row `id = 1` is the shared total. |
+| Migration job/service | Runs `alembic upgrade head` to create or update the database schema. It runs once per deployment, not in every application replica. |
+| Score initialization | Inserts the shared score row if it does not exist; it does not reset an existing score. |
+| Selenium tests | Exercise game selection, outcomes, score persistence, and result-refresh idempotency against an isolated test stack. |
 
-## Dependencies
+Game rounds and their secret answers are stored in MySQL, not process memory or
+browser storage. Awarding points and completing a round happen in one database
+transaction, so retrying a submission or replacing a game container does not
+award points twice. The Memory Game sequence is shown only during its preview;
+Guess and Currency Roulette answers are not sent to the browser.
 
-- Python 3.8 or later.
-- Flask (`Flask>=2.3`) for the game and score services.
-- Alembic (`alembic>=1.13`) and SQLAlchemy (`SQLAlchemy>=2.0,<3`) for schema
-  migrations.
-- MySQL Connector/Python (`mysql-connector-python>=8.4`) for score persistence.
-- Selenium (`selenium>=4.0`) for the browser test; Chrome must be installed.
-- Currency Roulette may require internet access.
+## Settings and database initialization
 
-Install the Python dependencies from the project root:
+Install dependencies for local Python tests with:
 
 ```powershell
 py -m pip install -r requirements.txt
 ```
 
-The games otherwise use Python's standard library.
+Docker Compose reads these settings from a project-root `.env` file:
 
-## Configuration and score storage
+| Setting | Required | Default / purpose |
+| --- | --- | --- |
+| `MYSQL_ROOT_PASSWORD` | Yes | MySQL root password. |
+| `MYSQL_PASSWORD` | Yes | Password for the application user. |
+| `MYSQL_USER` | No | Application user; defaults to `games_app`. |
+| `SCORE_INITIAL_VALUE` | No | Initial shared score; defaults to `0`. |
+| `GAMES_HOST_PORT` | No | Host port for the games UI; defaults to `8777`. |
+| `SCORES_HOST_PORT` | No | Loopback-only host port for the score API; defaults to `5001`. |
 
-MySQL is the only source of truth for scores. Docker Compose starts separate
-games and score services alongside MySQL 8.4. The games image serves the web
-interface; the score service alone connects to MySQL and exposes an internal
-HTTP API on the Compose network. MySQL stores the score in schema `games` and
-table `users_scores`. The table's `id` primary key identifies the shared total
-row (`id = 1`); `score` stores its non-negative
-total. Wins use an atomic increment in a transaction so concurrent updates are
-not lost. MySQL's `MYSQL_DATABASE` setting creates the empty `games` schema;
-no manual database or table setup is required.
+Use strong local credentials, keep `.env` out of source control, and do not
+put passwords in application code or image definitions. Compose supplies the
+internal service settings: games uses `SCORE_SERVICE_URL=http://scores:5000`,
+and scores connects to MySQL using `MYSQL_HOST=mysql`, `MYSQL_PORT=3306`,
+`MYSQL_DATABASE=games`, `MYSQL_USER`, and `MYSQL_PASSWORD`. The application
+ports default to `5000`. `GAMES_PORT` and `SCORES_PORT` override the listen
+ports when running the applications directly; if changing them in containers,
+update the container ports and service mappings as well.
 
-On a fresh volume, MySQL creates the empty `games` schema from
-`MYSQL_DATABASE`; its health check verifies that schema is accessible.
-Initialization then runs in order: database readiness and schema preparation,
-the `migrate` service runs `alembic upgrade head`, `initialize-score` inserts
-the shared row at `0` only if it is missing, and finally the score application
-starts. Test data is seeded separately after migrations.
+On a fresh MySQL volume, MySQL creates the `games` database. Startup then
+waits for MySQL, runs the `migrate` service (`alembic upgrade head`), and runs
+`initialize-score` to insert score row `id = 1` if missing. The score service
+starts after initialization, and the games service starts after the score
+service health check succeeds. Alembic manages both the score table and the
+`game_rounds` table.
 
-Create a `.env` file in the project root with local development credentials
-(the file is ignored by Git):
+## Start locally and view the score
 
-```text
-MYSQL_ROOT_PASSWORD=replace_with_a_local_root_password
-MYSQL_PASSWORD=replace_with_a_local_app_password
+Create a project-root `.env` with strong database credentials (replace the
+placeholders; do not include angle brackets), then start the complete stack:
+
+```dotenv
+MYSQL_ROOT_PASSWORD=replace-with-a-strong-root-password
+MYSQL_PASSWORD=replace-with-a-strong-app-password
 ```
-
-The application user defaults to `games_app`; set `MYSQL_USER` in `.env` if you
-want a different name. The database data is stored in the `mysql-data` named
-volume and survives image rebuilds and normal container recreation. Use
-`docker compose down -v` only when you intend to delete that database data.
-The score service connects to the database using service hostname `mysql`.
-Compose waits for the database health check before migrating and initializing
-the score, then waits for the score API health check before starting the games
-service. The games service contacts the score API at `http://scores:5000`.
-
-## Start the console game
-
-Start the database, migrations, and shared-score initialization from the
-project root, then configure the host process to connect to MySQL:
-
-```powershell
-docker compose up -d initialize-score
-$env:MYSQL_HOST = "127.0.0.1"
-$env:MYSQL_PORT = "3306"
-$env:MYSQL_DATABASE = "games"
-$env:MYSQL_USER = "games_app"
-$env:MYSQL_PASSWORD = "<the MYSQL_PASSWORD value from .env>"
-py -m app.MainGame
-```
-
-The games web interface can also be run directly on the host while Compose is
-running its score service:
-
-```powershell
-docker compose up --build -d scores
-$env:SCORE_SERVICE_URL = "http://127.0.0.1:5001"
-py -m app.MainGames
-```
-
-The score API is exposed only on host loopback port `5001` for local
-development; service-to-service traffic uses the Compose network. Open
-`http://127.0.0.1:5000/` for the introduction page, then choose a game and
-difficulty. Each game has its own page, followed by a result page that reports
-the outcome and the persisted shared score. Memory Game shows its sequence for
-0.7 seconds, removes the preview from the page, and then presents the answer
-form. The server keeps the authoritative round state and validates every
-answer. Active rounds and their secrets are stored server-side in MySQL, not in
-process memory or the browser session. Each round has an opaque ID, and
-finishing a round and updating its score happen in one database transaction;
-refreshing the result or resubmitting its answer cannot award points twice,
-even if a game container is replaced.
-Currency Roulette reports an exchange-rate API failure and cancels the round if
-it cannot retrieve a current rate.
-
-## Start the Docker service
-
-After creating `.env`, run:
 
 ```powershell
 docker compose up --build -d
+docker compose ps
 ```
 
-Open `http://localhost:8777/` for the introduction page. Use the game-selection
-page to choose one of the three games and a difficulty. Compose waits for MySQL
-readiness, completes the migration and score initialization, and then starts
-the games service after the score API is healthy. Stop the containers while
-preserving the database with:
+Open `http://localhost:8777/` to play. The current score appears on the home
+page and game result page. To read the score API directly from the host:
 
 ```powershell
-docker compose down
+Invoke-RestMethod http://127.0.0.1:5001/api/score
 ```
 
-The score image is tagged `docker.io/arikd12/world-of-games-scores:latest` and
-the games image is tagged `docker.io/arikd12/world-of-games-games:latest` for
-publishing to Docker Hub. Use Docker Compose to run the services together; the
-startup command is recorded in `docker-run-command.txt`.
+The score API is bound to host loopback only; service-to-service traffic uses
+the private Compose network. For local application development, the games
+service can be run directly with `SCORE_SERVICE_URL` set to the host score API,
+and `GAMES_PORT`/`SCORES_PORT` configure the Flask listen ports.
 
-## Kubernetes deployment with Helm
+## Tests
 
-The chart in `helm/world-of-games` deploys the games web application, the
-internal score API, and MySQL 8.4 in the cluster. MySQL runs as a single-replica
-StatefulSet with a persistent volume claim (8 GiB by default); its data is
-preserved across pod restarts and normal Helm upgrades. A dedicated, release-
-revision-scoped Job runs Alembic migrations and initializes the shared score;
-the score service readiness check includes the migrated round table, and the
-games readiness check requires the score API, so traffic is not served before
-the database is ready. Migrations do not run in application replicas. A
-cluster StorageClass capable of provisioning `ReadWriteOnce` volumes is
-required.
-
-Active game state, including answers, is kept in MySQL and is never placed in
-the browser session. The memory sequence is shown only during its preview;
-guess and currency answers remain server-side. Score updates and round
-completion use a single transaction with a row lock, making retries safe across
-game-pod replacements.
-
-Database passwords are not stored in the chart. Before installing, provision
-the Secret `world-of-games-db` in the release namespace with the keys
-`mysql-root-password` and `mysql-password`, and `world-of-games-app` with the
-key `flask-secret-key`. Use a stable, randomly generated Flask key from your
-secret store so browser sessions remain valid across game-pod replacements.
-For example, after loading the three environment variables from your secured
-secret store:
+Run the unit and API tests from the project root:
 
 ```powershell
-kubectl create namespace world-of-games
-kubectl -n world-of-games create secret generic world-of-games-db `
-  --from-literal=mysql-root-password="$env:MYSQL_ROOT_PASSWORD" `
-  --from-literal=mysql-password="$env:MYSQL_PASSWORD"
-kubectl -n world-of-games create secret generic world-of-games-app `
-  --from-literal=flask-secret-key="$env:FLASK_SECRET_KEY"
+py -m unittest discover -s tests -p "test_*.py"
 ```
 
-The Secret name and key names can be changed through the `database` values.
-Do not put password values in `values.yaml` or commit them to source control.
-Install and wait for the full player flow to become available:
+The browser test uses deterministic test images, a fresh MySQL volume seeded
+to `100`, and a Selenium container. Docker Compose cleans up only the uniquely
+named test stack in the following PowerShell workflow; the normal development
+database is not touched:
 
 ```powershell
-helm upgrade --install world-of-games .\helm\world-of-games `
-  --namespace world-of-games --wait --timeout 10m
-kubectl -n world-of-games get pods,pvc,services
-kubectl -n world-of-games port-forward service/world-of-games-games 8777:80
-```
-
-Open `http://127.0.0.1:8777/` to play. The games service defaults to internal
-`ClusterIP`; set `games.service.type=LoadBalancer` at install time if the
-cluster provides external load balancers. The score API and MySQL remain
-cluster-internal. Configure `mysql.persistence.storageClass` and
-`mysql.persistence.size` to match the target cluster. The MySQL PVC is
-intentionally retained when the Helm release is removed; delete it only when
-you intend to permanently remove the stored scores.
-
-Image repositories and tags, container and Service ports, and database/score
-service endpoints are configurable in `values.yaml`. For example, set
-`games.image.repository`, `games.image.tag`, `games.containerPort`,
-`games.service.port`, `scores.image.repository`, `scores.image.tag`,
-`scores.containerPort`, `scores.service.port`, and `database.host` when
-installing or upgrading. To use an existing MySQL instance instead of the
-bundled StatefulSet, set `mysql.enabled=false` and `database.host` to its
-address; the migration Job will use the configured database port and Secret.
-
-## Jenkins pipeline
-
-`Jenkinsfile` builds both images with a build-number/commit tag, starts a
-uniquely named test stack, and pushes images only after the Selenium tests
-pass. The build agent needs Docker Engine with Docker Compose v2. Test fixtures
-are copied into separate test-only images, so the daemon does not need bind
-mount access to the Jenkins workspace. Configure a Jenkins
-username/password credential with ID `dockerhub-credentials` for Docker Hub.
-Set the optional `FORCE_TEST_FAILURE` build parameter only when verifying that
-a failed test blocks publication and still runs cleanup.
-The pipeline uses Compose service addresses (`games`, `scores`, and `selenium`)
-inside the test network rather than container-local `localhost`. In the CI
-stack, the score API is published on host port `8777` and the games interface
-on `8778`; cleanup removes only that build's test volume and containers.
-
-## Run the isolated browser test
-
-The test Compose override uses a fresh, uniquely named project and MySQL
-volume, then seeds the score row to `100`. Test-only game and score server
-images expose markers that the Selenium test checks before playing. The game
-image supplies deterministic random values and a fixed exchange rate; the
-normal game image and Compose configuration continue to use normal randomness
-and the live exchange-rate API. The browser test checks game/difficulty
-selection, all three game pages, wins, a loss, invalid input, score updates,
-result refresh idempotence, and that the browser score matches the score
-service's value from MySQL.
-
-With Chrome installed, run these commands from the project root in
-PowerShell:
-
-```powershell
-py -m pip install -r requirements.txt
 $testProject = "world-of-games-test-$PID-$([guid]::NewGuid().ToString('N'))"
 $composeArgs = @("-p", $testProject, "-f", "docker-compose.yml", "-f", "docker-compose.test.yml")
 $testExitCode = 0
@@ -241,18 +107,20 @@ try {
     docker compose @composeArgs build games scores
     if ($LASTEXITCODE -ne 0) { $testExitCode = $LASTEXITCODE }
   }
-
   if ($testExitCode -eq 0) {
     docker compose @composeArgs up --detach --no-build --wait --wait-timeout 180 games scores selenium
     if ($LASTEXITCODE -ne 0) { $testExitCode = $LASTEXITCODE }
   }
-
   if ($testExitCode -eq 0) {
-    py tests\e2e.py
+    docker compose @composeArgs exec -T `
+      -e APPLICATION_URL=http://games:5000 `
+      -e SCORE_SERVICE_URL=http://scores:5000 `
+      -e SELENIUM_REMOTE_URL=http://selenium:4444/wd/hub `
+      games python /service/tests/e2e.py
     $testExitCode = $LASTEXITCODE
   }
 } finally {
-  docker compose @composeArgs down -v
+  docker compose @composeArgs down --volumes --remove-orphans
   if ($testExitCode -eq 0 -and $LASTEXITCODE -ne 0) {
     $testExitCode = $LASTEXITCODE
   }
@@ -260,6 +128,115 @@ try {
 if ($testExitCode -ne 0) { exit $testExitCode }
 ```
 
-This only removes the unique test project and its volume; it does not touch
-the normal Compose database. The test requires Chrome/ChromeDriver and exits
-with status `0` on success or nonzero on failure.
+## Diagnose and stop the local environment
+
+Check service health and recent logs:
+
+```powershell
+docker compose ps -a
+docker compose logs --tail=100 mysql migrate initialize-score
+docker compose logs --tail=100 scores
+docker compose logs --tail=100 games
+```
+
+The `migrate` and `initialize-score` containers normally exit successfully
+after setup. A nonzero exit indicates startup failed; inspect those logs
+before restarting. The score service exposes `/health` for process health and
+`/ready` for database/schema readiness. A `503` from the games home page
+usually means the score service is unavailable or not ready. Check
+`docker compose ps`, the score and migration logs, and then retry
+`Invoke-RestMethod http://127.0.0.1:5001/api/score`.
+
+To pause the containers while keeping them, use `docker compose stop`; resume
+with `docker compose start`. To remove the containers and network while
+preserving scores, use:
+
+```powershell
+docker compose down
+```
+
+Only use `docker compose down --volumes` when you intentionally want to delete
+the MySQL data.
+
+## Jenkins pipeline
+
+The Jenkins agent needs Docker Engine and Docker Compose v2. Configure the
+Docker Hub username/password credential with ID `dockerhub-credentials`.
+The pipeline uses a unique Compose project and random test database
+credentials for each build.
+
+1. **Build** creates the games and score images, plus separate deterministic
+   test images, using a build-number/commit tag.
+2. **Run** starts MySQL, migrations, score initialization, both services, and
+   Selenium; it waits for readiness.
+3. **Test** runs `tests/e2e.py` against Compose service names
+   (`games`, `scores`, and `selenium`). The `FORCE_TEST_FAILURE` parameter is
+   only for checking failure reporting and publish gating.
+4. **Publish** logs in with the Jenkins credential and pushes the two normal
+   images only after tests pass.
+5. **Cleanup** collects logs on failures and removes only that build's
+   containers, network, and test volume.
+
+## Kubernetes deployment with Helm
+
+The chart at `helm/world-of-games` deploys the games service, internal score
+service, and (by default) MySQL 8.4. MySQL uses a single-replica StatefulSet
+and persistent volume claim (8 GiB by default); a cluster StorageClass that
+supports `ReadWriteOnce` is required. A revision-scoped migration Job applies
+Alembic migrations and initializes the score. Score readiness checks the
+migrated database, and games readiness checks the score API before serving
+traffic.
+
+Before install, create the database Secret and shared Flask session-key Secret
+in the target namespace. Load these environment variables from a secure secret
+store; use a stable, randomly generated Flask key so sessions remain valid
+across replicas and pod replacements:
+
+```powershell
+kubectl create namespace world-of-games
+kubectl -n world-of-games create secret generic world-of-games-db `
+  --from-literal=mysql-root-password="$env:MYSQL_ROOT_PASSWORD" `
+  --from-literal=mysql-password="$env:MYSQL_PASSWORD"
+kubectl -n world-of-games create secret generic world-of-games-app `
+  --from-literal=flask-secret-key="$env:FLASK_SECRET_KEY"
+```
+
+Install and check the resources:
+
+```powershell
+helm upgrade --install world-of-games .\helm\world-of-games `
+  --namespace world-of-games --wait --timeout 10m
+kubectl -n world-of-games get pods,jobs,pvc,services
+kubectl -n world-of-games port-forward service/world-of-games-games 8777:80
+```
+
+Then open `http://127.0.0.1:8777/`. To query the score API separately, run in
+another terminal:
+
+```powershell
+kubectl -n world-of-games port-forward service/world-of-games-scores 5001:5000
+Invoke-RestMethod http://127.0.0.1:5001/api/score
+```
+
+Image repositories/tags, container and Service ports, database connection
+settings, score-service URL, and persistence size/storage class are
+configurable in `values.yaml`. For an existing MySQL instance, set
+`mysql.enabled=false` and `database.host` to its address; the migration Job
+uses the configured database port and Secret. The game Service defaults to
+`ClusterIP`; use `games.service.type=LoadBalancer` only when the cluster
+provides an external load balancer.
+
+For diagnosis, use `kubectl -n world-of-games get pods,jobs,pvc,services`,
+`kubectl -n world-of-games describe pod <pod-name>`, and
+`kubectl -n world-of-games logs job/<migration-job-name>`. A pending MySQL
+pod usually points to a missing/unprovisionable PVC; a failed migration job
+usually indicates database connectivity, Secret, or schema permissions.
+
+To stop the release while preserving MySQL data:
+
+```powershell
+helm uninstall world-of-games --namespace world-of-games
+```
+
+The MySQL PVC is retained when the release is removed. Delete it only when
+you intentionally want to permanently remove the stored scores and rounds.
