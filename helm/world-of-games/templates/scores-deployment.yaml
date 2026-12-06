@@ -24,11 +24,13 @@ spec:
           imagePullPolicy: {{ .Values.scores.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 5000
+              containerPort: {{ .Values.scores.containerPort }}
               protocol: TCP
           env:
+            - name: SCORES_PORT
+              value: {{ .Values.scores.containerPort | quote }}
             - name: MYSQL_HOST
-              value: {{ printf "%s-mysql" (include "world-of-games.fullname" .) | quote }}
+              value: {{ include "world-of-games.databaseHost" . | quote }}
             - name: MYSQL_PORT
               value: {{ .Values.database.port | quote }}
             - name: MYSQL_DATABASE
@@ -50,7 +52,7 @@ spec:
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: http
             periodSeconds: 5
           resources:

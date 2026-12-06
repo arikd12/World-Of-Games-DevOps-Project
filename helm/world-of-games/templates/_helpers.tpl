@@ -42,6 +42,18 @@ valueFrom:
     key: {{ .Values.database.rootPasswordKey }}
 {{- end -}}
 
+{{- define "world-of-games.databaseHost" -}}
+{{- default (printf "%s-mysql" (include "world-of-games.fullname" .)) .Values.database.host -}}
+{{- end -}}
+
+{{- define "world-of-games.scoreServiceHost" -}}
+{{- default (printf "%s-scores" (include "world-of-games.fullname" .)) .Values.games.scoreService.host -}}
+{{- end -}}
+
+{{- define "world-of-games.scoreServicePort" -}}
+{{- default .Values.scores.service.port .Values.games.scoreService.port -}}
+{{- end -}}
+
 {{- define "world-of-games.imagePullSecrets" -}}
 {{- with .Values.imagePullSecrets }}
 imagePullSecrets:

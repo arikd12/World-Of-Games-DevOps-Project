@@ -2,6 +2,7 @@ imagePullSecrets: []
 
 games:
   replicaCount: 1
+  containerPort: 5000
   image:
     repository: docker.io/arikd12/world-of-games-games
     tag: latest
@@ -9,10 +10,18 @@ games:
   service:
     type: ClusterIP
     port: 80
+  scoreService:
+    scheme: http
+    host: ""
+    port: ""
+  flaskSecret:
+    existingSecret: world-of-games-app
+    key: flask-secret-key
   resources: {}
 
 scores:
   replicaCount: 1
+  containerPort: 5000
   image:
     repository: docker.io/arikd12/world-of-games-scores
     tag: latest
@@ -22,6 +31,7 @@ scores:
   resources: {}
 
 database:
+  host: ""
   name: games
   user: games_app
   port: 3306
@@ -31,6 +41,7 @@ database:
   passwordKey: mysql-password
 
 mysql:
+  enabled: true
   image:
     repository: mysql
     tag: "8.4"
@@ -45,3 +56,4 @@ mysql:
 migrations:
   backoffLimit: 5
   activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600

@@ -103,8 +103,11 @@ difficulty. Each game has its own page, followed by a result page that reports
 the outcome and the persisted shared score. Memory Game shows its sequence for
 0.7 seconds, removes the preview from the page, and then presents the answer
 form. The server keeps the authoritative round state and validates every
-answer. Each round has an opaque ID, and its result remains tied to that round:
-refreshing the result or resubmitting its answer cannot award points twice.
+answer. Active rounds and their secrets are stored server-side in MySQL, not in
+process memory or the browser session. Each round has an opaque ID, and
+finishing a round and updating its score happen in one database transaction;
+refreshing the result or resubmitting its answer cannot award points twice,
+even if a game container is replaced.
 Currency Roulette reports an exchange-rate API failure and cancels the round if
 it cannot retrieve a current rate.
 
@@ -136,21 +139,35 @@ startup command is recorded in `docker-run-command.txt`.
 The chart in `helm/world-of-games` deploys the games web application, the
 internal score API, and MySQL 8.4 in the cluster. MySQL runs as a single-replica
 StatefulSet with a persistent volume claim (8 GiB by default); its data is
-preserved across pod restarts and normal Helm upgrades. The chart runs the
-Alembic migration and initializes the shared score after the application
-resources are installed. A cluster StorageClass capable of provisioning
-`ReadWriteOnce` volumes is required.
+preserved across pod restarts and normal Helm upgrades. A dedicated, release-
+revision-scoped Job runs Alembic migrations and initializes the shared score;
+the score service readiness check includes the migrated round table, and the
+games readiness check requires the score API, so traffic is not served before
+the database is ready. Migrations do not run in application replicas. A
+cluster StorageClass capable of provisioning `ReadWriteOnce` volumes is
+required.
+
+Active game state, including answers, is kept in MySQL and is never placed in
+the browser session. The memory sequence is shown only during its preview;
+guess and currency answers remain server-side. Score updates and round
+completion use a single transaction with a row lock, making retries safe across
+game-pod replacements.
 
 Database passwords are not stored in the chart. Before installing, provision
 the Secret `world-of-games-db` in the release namespace with the keys
-`mysql-root-password` and `mysql-password`. For example, after loading the two
-environment variables from your secured secret store:
+`mysql-root-password` and `mysql-password`, and `world-of-games-app` with the
+key `flask-secret-key`. Use a stable, randomly generated Flask key from your
+secret store so browser sessions remain valid across game-pod replacements.
+For example, after loading the three environment variables from your secured
+secret store:
 
 ```powershell
 kubectl create namespace world-of-games
 kubectl -n world-of-games create secret generic world-of-games-db `
   --from-literal=mysql-root-password="$env:MYSQL_ROOT_PASSWORD" `
   --from-literal=mysql-password="$env:MYSQL_PASSWORD"
+kubectl -n world-of-games create secret generic world-of-games-app `
+  --from-literal=flask-secret-key="$env:FLASK_SECRET_KEY"
 ```
 
 The Secret name and key names can be changed through the `database` values.
@@ -171,6 +188,15 @@ cluster-internal. Configure `mysql.persistence.storageClass` and
 `mysql.persistence.size` to match the target cluster. The MySQL PVC is
 intentionally retained when the Helm release is removed; delete it only when
 you intend to permanently remove the stored scores.
+
+Image repositories and tags, container and Service ports, and database/score
+service endpoints are configurable in `values.yaml`. For example, set
+`games.image.repository`, `games.image.tag`, `games.containerPort`,
+`games.service.port`, `scores.image.repository`, `scores.image.tag`,
+`scores.containerPort`, `scores.service.port`, and `database.host` when
+installing or upgrading. To use an existing MySQL instance instead of the
+bundled StatefulSet, set `mysql.enabled=false` and `database.host` to its
+address; the migration Job will use the configured database port and Secret.
 
 ## Jenkins pipeline
 

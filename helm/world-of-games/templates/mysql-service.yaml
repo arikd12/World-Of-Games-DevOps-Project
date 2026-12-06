@@ -1,3 +1,4 @@
+{{- if .Values.mysql.enabled }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -15,3 +16,4 @@ spec:
   selector:
     {{- include "world-of-games.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: mysql
+{{- end }}

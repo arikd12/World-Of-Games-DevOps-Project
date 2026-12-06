@@ -1,17 +1,17 @@
+{{- if and (not .Values.mysql.enabled) (not .Values.database.host) }}
+{{- fail "database.host must be set when mysql.enabled is false" }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "world-of-games.fullname" . }}-migrate
+  name: {{ printf "%s-migrate-%d" (include "world-of-games.fullname" .) .Release.Revision | trunc 63 | trimSuffix "-" }}
   labels:
     {{- include "world-of-games.labels" . | nindent 4 }}
     app.kubernetes.io/component: migrations
-  annotations:
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "0"
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
   backoffLimit: {{ .Values.migrations.backoffLimit }}
   activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migrations.ttlSecondsAfterFinished }}
   template:
     metadata:
       labels:
@@ -29,7 +29,7 @@ spec:
             - -ec
             - |
               until mysql --protocol=TCP \
-                --host="{{ include "world-of-games.fullname" . }}-mysql" \
+                --host="{{ include "world-of-games.databaseHost" . }}" \
                 --port="{{ .Values.database.port }}" \
                 --user="$MYSQL_USER" \
                 --password="$MYSQL_PASSWORD" \
@@ -79,7 +79,7 @@ spec:
               PY
           env:
             - name: MYSQL_HOST
-              value: {{ printf "%s-mysql" (include "world-of-games.fullname" .) | quote }}
+              value: {{ include "world-of-games.databaseHost" . | quote }}
             - name: MYSQL_PORT
               value: {{ .Values.database.port | quote }}
             - name: MYSQL_DATABASE

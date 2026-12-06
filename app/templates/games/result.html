@@ -3,9 +3,7 @@
 {% block content %}
   <p class="eyebrow">Round result</p>
   <h1>{{ title }}</h1>
-  {% if current_round.status == "scoring" %}
-    <p role="status">You won. Saving your score…</p>
-  {% elif current_round.won %}
+  {% if current_round.won %}
     <p class="result win">
       {% if game == "memory" %}
         You remembered the sequence!
@@ -34,9 +32,5 @@
     </p>
     <p>No score was added.</p>
   {% endif %}
-  {% if current_round.status == "scoring" %}
-    <a class="button" href="{{ url_for('games.result', round_id=round_id) }}">Check result</a>
-  {% else %}
-    <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
-  {% endif %}
+  <a class="button" href="{{ url_for('games.select_game') }}">Play again</a>
 {% endblock %}

@@ -1,3 +1,4 @@
+{{- if .Values.mysql.enabled }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -23,9 +24,11 @@ spec:
         - name: mysql
           image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
           imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
+          args:
+            - "--port={{ .Values.database.port }}"
           ports:
             - name: mysql
-              containerPort: 3306
+              containerPort: {{ .Values.database.port }}
               protocol: TCP
           env:
             - name: MYSQL_DATABASE
@@ -41,7 +44,7 @@ spec:
               command:
                 - sh
                 - -c
-                - mysqladmin ping --host=127.0.0.1 --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
+                - mysqladmin ping --host=127.0.0.1 --port={{ .Values.database.port }} --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
             periodSeconds: 10
             failureThreshold: 30
           livenessProbe:
@@ -49,14 +52,14 @@ spec:
               command:
                 - sh
                 - -c
-                - mysqladmin ping --host=127.0.0.1 --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
+                - mysqladmin ping --host=127.0.0.1 --port={{ .Values.database.port }} --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
             periodSeconds: 10
           readinessProbe:
             exec:
               command:
                 - sh
                 - -c
-                - mysql --protocol=TCP --host=127.0.0.1 --user="$MYSQL_USER" --password="$MYSQL_PASSWORD" "$MYSQL_DATABASE" --execute='SELECT 1' > /dev/null
+                - mysql --protocol=TCP --host=127.0.0.1 --port={{ .Values.database.port }} --user="$MYSQL_USER" --password="$MYSQL_PASSWORD" "$MYSQL_DATABASE" --execute='SELECT 1' > /dev/null
             periodSeconds: 5
           resources:
             {{- toYaml .Values.mysql.resources | nindent 12 }}
@@ -75,3 +78,4 @@ spec:
         resources:
           requests:
             storage: {{ .Values.mysql.persistence.size | quote }}
+{{- end }}

@@ -24,11 +24,18 @@ spec:
           imagePullPolicy: {{ .Values.games.image.pullPolicy }}
           ports:
             - name: http
-              containerPort: 5000
+              containerPort: {{ .Values.games.containerPort }}
               protocol: TCP
           env:
+            - name: GAMES_PORT
+              value: {{ .Values.games.containerPort | quote }}
             - name: SCORE_SERVICE_URL
-              value: "http://{{ include "world-of-games.fullname" . }}-scores:{{ .Values.scores.service.port }}"
+              value: "{{ .Values.games.scoreService.scheme }}://{{ include "world-of-games.scoreServiceHost" . }}:{{ include "world-of-games.scoreServicePort" . }}"
+            - name: FLASK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.games.flaskSecret.existingSecret }}
+                  key: {{ .Values.games.flaskSecret.key }}
           startupProbe:
             tcpSocket:
               port: http
@@ -39,7 +46,8 @@ spec:
               port: http
             periodSeconds: 10
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /
               port: http
             periodSeconds: 5
           resources:
