@@ -1,0 +1,92 @@
+{{- if and (not .Values.mysql.enabled) (not .Values.database.host) }}
+{{- fail "database.host must be set when mysql.enabled is false" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate-%d" (include "world-of-games.fullname" .) .Release.Revision | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "world-of-games.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrations
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.migrations.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "world-of-games.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migrations
+    spec:
+      restartPolicy: OnFailure
+      {{- include "world-of-games.imagePullSecrets" . | nindent 6 }}
+      initContainers:
+        - name: wait-for-mysql
+          image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
+          imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
+          command:
+            - sh
+            - -ec
+            - |
+              until mysql --protocol=TCP \
+                --host="{{ include "world-of-games.databaseHost" . }}" \
+                --port="{{ .Values.database.port }}" \
+                --user="$MYSQL_USER" \
+                --password="$MYSQL_PASSWORD" \
+                "$MYSQL_DATABASE" \
+                --execute='SELECT 1' > /dev/null; do
+                sleep 2
+              done
+          env:
+            - name: MYSQL_USER
+              value: {{ .Values.database.user | quote }}
+            - name: MYSQL_PASSWORD
+              {{- include "world-of-games.databasePassword" . | nindent 14 }}
+            - name: MYSQL_DATABASE
+              value: {{ .Values.database.name | quote }}
+      containers:
+        - name: migrate-and-initialize-score
+          image: "{{ .Values.scores.image.repository }}:{{ .Values.scores.image.tag }}"
+          imagePullPolicy: {{ .Values.scores.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              alembic upgrade head
+              python - <<'PY'
+              import os
+              import mysql.connector
+
+              connection = mysql.connector.connect(
+                  host=os.environ["MYSQL_HOST"],
+                  port=int(os.environ["MYSQL_PORT"]),
+                  database=os.environ["MYSQL_DATABASE"],
+                  user=os.environ["MYSQL_USER"],
+                  password=os.environ["MYSQL_PASSWORD"],
+              )
+              try:
+                  cursor = connection.cursor()
+                  try:
+                      cursor.execute(
+                          "INSERT IGNORE INTO users_scores (id, score) VALUES (1, %s)",
+                          (int(os.environ["SCORE_INITIAL_VALUE"]),),
+                      )
+                      connection.commit()
+                  finally:
+                      cursor.close()
+              finally:
+                  connection.close()
+              PY
+          env:
+            - name: MYSQL_HOST
+              value: {{ include "world-of-games.databaseHost" . | quote }}
+            - name: MYSQL_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: MYSQL_DATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: MYSQL_USER
+              value: {{ .Values.database.user | quote }}
+            - name: MYSQL_PASSWORD
+              {{- include "world-of-games.databasePassword" . | nindent 14 }}
+            - name: SCORE_INITIAL_VALUE
+              value: {{ .Values.database.initialScore | quote }}

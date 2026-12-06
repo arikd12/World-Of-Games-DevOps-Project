@@ -1,0 +1,81 @@
+{{- if .Values.mysql.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "world-of-games.fullname" . }}-mysql
+  labels:
+    {{- include "world-of-games.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mysql
+spec:
+  serviceName: {{ include "world-of-games.fullname" . }}-mysql
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "world-of-games.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: mysql
+  template:
+    metadata:
+      labels:
+        {{- include "world-of-games.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: mysql
+    spec:
+      {{- include "world-of-games.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: mysql
+          image: "{{ .Values.mysql.image.repository }}:{{ .Values.mysql.image.tag }}"
+          imagePullPolicy: {{ .Values.mysql.image.pullPolicy }}
+          args:
+            - "--port={{ .Values.database.port }}"
+          ports:
+            - name: mysql
+              containerPort: {{ .Values.database.port }}
+              protocol: TCP
+          env:
+            - name: MYSQL_DATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: MYSQL_USER
+              value: {{ .Values.database.user | quote }}
+            - name: MYSQL_PASSWORD
+              {{- include "world-of-games.databasePassword" . | nindent 14 }}
+            - name: MYSQL_ROOT_PASSWORD
+              {{- include "world-of-games.databaseRootPassword" . | nindent 14 }}
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping --host=127.0.0.1 --port={{ .Values.database.port }} --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping --host=127.0.0.1 --port={{ .Values.database.port }} --user=root --password="$MYSQL_ROOT_PASSWORD" --silent
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysql --protocol=TCP --host=127.0.0.1 --port={{ .Values.database.port }} --user="$MYSQL_USER" --password="$MYSQL_PASSWORD" "$MYSQL_DATABASE" --execute='SELECT 1' > /dev/null
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.mysql.resources | nindent 12 }}
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-data
+      spec:
+        accessModes:
+          {{- toYaml .Values.mysql.persistence.accessModes | nindent 10 }}
+        {{- with .Values.mysql.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.mysql.persistence.size | quote }}
+{{- end }}

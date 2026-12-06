@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "world-of-games.fullname" . }}-games
+  labels:
+    {{- include "world-of-games.labels" . | nindent 4 }}
+    app.kubernetes.io/component: games
+spec:
+  replicas: {{ .Values.games.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "world-of-games.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: games
+  template:
+    metadata:
+      labels:
+        {{- include "world-of-games.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: games
+    spec:
+      {{- include "world-of-games.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: games
+          image: "{{ .Values.games.image.repository }}:{{ .Values.games.image.tag }}"
+          imagePullPolicy: {{ .Values.games.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.games.containerPort }}
+              protocol: TCP
+          env:
+            - name: GAMES_PORT
+              value: {{ .Values.games.containerPort | quote }}
+            - name: SCORE_SERVICE_URL
+              value: "{{ .Values.games.scoreService.scheme }}://{{ include "world-of-games.scoreServiceHost" . }}:{{ include "world-of-games.scoreServicePort" . }}"
+            - name: FLASK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.games.flaskSecret.existingSecret }}
+                  key: {{ .Values.games.flaskSecret.key }}
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.games.resources | nindent 12 }}

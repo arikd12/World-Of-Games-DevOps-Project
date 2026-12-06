@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} | World of Games{% endblock %}
+{% block content %}
+  <h1>{{ title }}</h1>
+  <p class="notice error" role="alert">{{ message }}</p>
+  <a class="button" href="{{ request.path }}">Return to your round</a>
+{% endblock %}
