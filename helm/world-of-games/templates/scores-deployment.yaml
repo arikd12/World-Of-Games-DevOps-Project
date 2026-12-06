@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "world-of-games.fullname" . }}-scores
+  labels:
+    {{- include "world-of-games.labels" . | nindent 4 }}
+    app.kubernetes.io/component: scores
+spec:
+  replicas: {{ .Values.scores.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "world-of-games.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: scores
+  template:
+    metadata:
+      labels:
+        {{- include "world-of-games.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: scores
+    spec:
+      {{- include "world-of-games.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: scores
+          image: "{{ .Values.scores.image.repository }}:{{ .Values.scores.image.tag }}"
+          imagePullPolicy: {{ .Values.scores.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          env:
+            - name: MYSQL_HOST
+              value: {{ printf "%s-mysql" (include "world-of-games.fullname" .) | quote }}
+            - name: MYSQL_PORT
+              value: {{ .Values.database.port | quote }}
+            - name: MYSQL_DATABASE
+              value: {{ .Values.database.name | quote }}
+            - name: MYSQL_USER
+              value: {{ .Values.database.user | quote }}
+            - name: MYSQL_PASSWORD
+              {{- include "world-of-games.databasePassword" . | nindent 14 }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.scores.resources | nindent 12 }}

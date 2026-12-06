@@ -131,6 +131,47 @@ the games image is tagged `docker.io/arikd12/world-of-games-games:latest` for
 publishing to Docker Hub. Use Docker Compose to run the services together; the
 startup command is recorded in `docker-run-command.txt`.
 
+## Kubernetes deployment with Helm
+
+The chart in `helm/world-of-games` deploys the games web application, the
+internal score API, and MySQL 8.4 in the cluster. MySQL runs as a single-replica
+StatefulSet with a persistent volume claim (8 GiB by default); its data is
+preserved across pod restarts and normal Helm upgrades. The chart runs the
+Alembic migration and initializes the shared score after the application
+resources are installed. A cluster StorageClass capable of provisioning
+`ReadWriteOnce` volumes is required.
+
+Database passwords are not stored in the chart. Before installing, provision
+the Secret `world-of-games-db` in the release namespace with the keys
+`mysql-root-password` and `mysql-password`. For example, after loading the two
+environment variables from your secured secret store:
+
+```powershell
+kubectl create namespace world-of-games
+kubectl -n world-of-games create secret generic world-of-games-db `
+  --from-literal=mysql-root-password="$env:MYSQL_ROOT_PASSWORD" `
+  --from-literal=mysql-password="$env:MYSQL_PASSWORD"
+```
+
+The Secret name and key names can be changed through the `database` values.
+Do not put password values in `values.yaml` or commit them to source control.
+Install and wait for the full player flow to become available:
+
+```powershell
+helm upgrade --install world-of-games .\helm\world-of-games `
+  --namespace world-of-games --wait --timeout 10m
+kubectl -n world-of-games get pods,pvc,services
+kubectl -n world-of-games port-forward service/world-of-games-games 8777:80
+```
+
+Open `http://127.0.0.1:8777/` to play. The games service defaults to internal
+`ClusterIP`; set `games.service.type=LoadBalancer` at install time if the
+cluster provides external load balancers. The score API and MySQL remain
+cluster-internal. Configure `mysql.persistence.storageClass` and
+`mysql.persistence.size` to match the target cluster. The MySQL PVC is
+intentionally retained when the Helm release is removed; delete it only when
+you intend to permanently remove the stored scores.
+
 ## Jenkins pipeline
 
 `Jenkinsfile` builds both images with a build-number/commit tag, starts a
