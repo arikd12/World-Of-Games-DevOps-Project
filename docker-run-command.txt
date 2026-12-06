@@ -1,2 +1,0 @@
-Build and start the application and MySQL database with Docker Compose:
-docker compose up --build -d
